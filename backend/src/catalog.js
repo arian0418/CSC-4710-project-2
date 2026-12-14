@@ -10,7 +10,7 @@ const fields = {
 const body = object({ ...fields, dimensions: T.Optional(fields.dimensions),
   coverage: T.Optional(fields.coverage), description: T.Optional(fields.description),
   active: T.Optional(T.Boolean({ default: true })) })
-export const product = object({ ...fields, id, unit_price: decimal, coverage: nullable(decimal), active: T.Integer() })
+export const product = object({ ...fields, id, unit_price: decimal, coverage: nullable(decimal) })
 
 export function catalog({ api, db }) {
   api('GET', '/products', 'List products (includes retired products for Anna)', {
@@ -28,10 +28,10 @@ export function catalog({ api, db }) {
     role: 'contractor', body
   }, async ({ params, body }) => {
     validate(body)
-    const updated = await db.query(`UPDATE products SET name=?,category=?,brand=?,material=?,color=?,
-      unit_price=?,unit=?,dimensions=?,coverage=?,description=?,active=? WHERE id=?`,
-      [...Object.keys(fields).map(key => body[key] ?? null), params.id])
+    const keys = Object.keys(fields)
+    const updated = await db.query(`UPDATE products SET ${keys.map(key => key + '=?')} WHERE id=?`,
+      [...keys.map(key => body[key] ?? null), params.id])
     check(updated.affectedRows, 'Unknown product', 404)
-    return params
+    return { id: Number(params.id) }
   })
 }

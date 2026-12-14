@@ -62,10 +62,12 @@ async function issue(db, project, { body: { materials, charges = [], ...body } }
 
 export function quotes(action) {
   action('quotes', 'Quote one product per room using current catalog prices', {
-    role: 'contractor', body: object(quote)
+    role: 'contractor', body: object(quote),
+    description: 'Use requested or substitute product IDs. Labor is a dollar amount. Negative charges are discounts. Waste is a percentage (10 means 10%).'
   }, issue)
 
   action('responses', 'Respond to the latest quote or close an open request', {
+    description: 'Include the latest quote_id if one exists. Client counters and contractor rejections require a note. Acceptance creates an order. Returns the negotiation ID.',
     body: object({ action: responseActions, quote_id: T.Optional(id), note: T.Optional(text()) })
   }, async (db, project, { body, user }) => {
     const status = { accept: 'accepted', counter: 'countered', reject: 'rejected', cancel: 'canceled' }[body.action]

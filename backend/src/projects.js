@@ -1,6 +1,6 @@
 import { insert, transaction } from './db.js'
-import { object, T, id, amount, decimal, date, text, list, check, choice, nullable, timestamp } from './schema.js'
-import { profile } from './auth.js'
+import { object, T, id, pathId, amount, decimal, date, text, list, check, choice, nullable, timestamp } from './schema.js'
+import { profile, profileFields } from './auth.js'
 import { quoteHistory, quotes } from './quotes.js'
 import { orderHistory, orders } from './orders.js'
 
@@ -13,7 +13,7 @@ const roomInput = T.Union([
   object({ ...room, area: amount(0.01, 99999999.99) }),
   object({ ...room, length_ft: dimension, width_ft: dimension })
 ])
-const roomOutput = object({ ...room, id, project_id: id, removal: T.Integer(),
+const roomOutput = object({ ...room, id, project_id: id,
   area: decimal, length_ft: nullable(decimal), width_ft: nullable(decimal),
   pattern: nullable(text()), current_floor: nullable(text()) })
 const project = { service_address: text(300), preferred_start: date,
@@ -45,7 +45,8 @@ async function create(db, { user, body: { rooms, ...body } }) {
 
 export function projects({ api, db }) {
   api('POST', '/projects', 'Request flooring for one or more rooms', {
-    role: 'client', body: object({ ...project, rooms: list(roomInput) })
+    role: 'client', description: 'Each room needs area in square feet OR length_ft and width_ft. Dates use YYYY-MM-DD.',
+    body: object({ ...project, rooms: list(roomInput) })
   }, req => transaction(db, conn => create(conn, req)))
 
   api('GET', '/projects', 'List visible projects, newest first', { response: T.Array(object(summary)) },
@@ -66,7 +67,7 @@ export function projects({ api, db }) {
       ...quoteHistory.schema, ...orderHistory.schema })
   }, scoped(async (conn, { id, client_id }) => {
     const [row] = await conn.query(overview + ' WHERE p.id=?', [id])
-    const [client] = await conn.query('SELECT id,role,email,first_name,last_name,address,phone FROM users WHERE id=?', [client_id])
+    const [client] = await conn.query(`SELECT ${profileFields} FROM users WHERE id=?`, [client_id])
     return { ...row, client,
       rooms: await conn.query('SELECT * FROM rooms WHERE project_id=? ORDER BY id', [id]),
       photos: await conn.query('SELECT id,mime FROM photos WHERE project_id=? ORDER BY slot', [id]),
@@ -87,7 +88,7 @@ export function projects({ api, db }) {
   })
 
   api('GET', '/projects/:id/photos', 'Read a project photo by photo_id', {
-    querystring: object({ photo_id: id }), response: photo
+    querystring: object({ photo_id: pathId }), response: photo
   }, scoped(async (conn, project, { query }) => {
     const [row] = await conn.query('SELECT mime,data FROM photos WHERE project_id=? AND id=?', [project.id, query.photo_id])
     check(row, 'Unknown photo', 404)

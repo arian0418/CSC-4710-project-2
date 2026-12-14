@@ -6,13 +6,13 @@ import swaggerUI from '@fastify/swagger-ui'
 import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
 import { database } from './db.js'
-import { object, id, result } from './schema.js'
+import { object, pathId, result, text } from './schema.js'
 import { authenticate, auth } from './auth.js'
 import { catalog } from './catalog.js'
 
 export async function build(db = database()) {
   const app = Fastify({ ajv: { customOptions: {
-    removeAdditional: false, multipleOfPrecision: 8, coerceTypes: true
+    removeAdditional: false, multipleOfPrecision: 8, coerceTypes: false
   } } })
   app.decorate('db', db)
   app.decorateRequest('user', null)
@@ -40,11 +40,12 @@ export async function build(db = database()) {
       method, url, handler, config: { ...config, role }, bodyLimit,
       onRequest: options.public ? [] : [authenticate],
       schema: {
+        description: options.description,
         summary: role ? `[${role}] ${summary}` : summary, tags: [url.split('/')[1]],
         security: options.public ? [] : [{ bearer: [] }],
-        ...(url.includes(':id') && { params: object({ id }) }),
+        ...(url.includes(':id') && { params: object({ id: pathId }) }),
         ...(body && { body }), ...(querystring && { querystring }),
-        response: { 200: response }
+        response: { 200: response, default: object({ message: text() }) }
       }
     })
   }

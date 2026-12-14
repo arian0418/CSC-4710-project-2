@@ -57,11 +57,13 @@ async function current(db, project, versionId) {
 
 export function orders(action) {
   action('order', 'Start, cancel or complete an order with actual usage per material', {
+    description: 'Completion needs installed_on (unless already recorded), completed_on and one entry per accepted material ID. Supply actual_quantity in selling units and installed_area in square feet.',
     role: 'contractor', body: object({ status: orderStatus, installed_on: T.Optional(date),
       completed_on: T.Optional(date), notes: T.Optional(text()), installations: T.Optional(list(installation)) })
   }, updateOrder)
 
   action('bills', 'Issue final amount or revise using current version_id', {
+    description: 'The note explains credits or changes. Return value is the new version ID. Omit version_id on first issue.',
     role: 'contractor', body: object({ amount: amount(), note: text(), version_id: T.Optional(id) })
   }, async (db, project, { body }) => {
     const [order] = await db.query("SELECT id FROM orders WHERE project_id=? AND status='completed'", [project.id])

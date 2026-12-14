@@ -5,6 +5,7 @@ export const object = fields => T.Object(fields, { additionalProperties: false }
 export const text = (maxLength = 4000) => T.String({ pattern: '\\S', maxLength })
 export const choice = (...values) => T.String({ enum: values })
 export const id = T.Integer({ minimum: 1, maximum: 4294967295 })
+export const pathId = T.String({ pattern: '^[1-9][0-9]{0,9}$' })
 export const date = T.String({ format: 'date', pattern: '^[1-9]' })
 export const amount = (minimum = 0, maximum = 999999999.99) =>
   T.Number({ minimum, maximum, multipleOf: 0.01 })

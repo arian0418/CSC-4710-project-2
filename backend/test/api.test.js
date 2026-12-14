@@ -145,3 +145,26 @@ test('demo dashboard covers ties, unpaid aging, grace periods and inactive clien
   await db.query('UPDATE installations SET installed_area=490 WHERE actual_quantity=605')
   assert.equal((await report('largest')).length, 2)
 })
+
+test('invalid requests roll back, terminal responses close requests, catalog retirement preserves history', async () => {
+  const post = (payload, status) => request(pat, 'POST', '/projects', payload, status)
+  const room = { ...project.rooms[0], product_id: oak }
+  const valid = { ...project, rooms: [room] }
+  const before = await request(pat, 'GET', '/projects')
+  await post({ ...valid, budget: null }, 400)
+  await post({ ...valid, preferred_start: '2026-02-29' }, 400)
+  await post({ ...valid, rooms: [{ ...room, length_ft: 10, width_ft: 50 }] }, 400)
+  await post({ ...valid, rooms: [room, { ...room, product_id: 9999 }] }, 400)
+  assert.deepEqual(await request(pat, 'GET', '/projects'), before)
+  const { id } = await post(valid)
+  const path = '/projects/' + id + '/responses'
+  await request(anna, 'POST', path, { action: 'reject' }, 400)
+  await request(anna, 'POST', path, { action: 'reject', note: 'No availability' })
+  await request(pat, 'POST', path, { action: 'cancel' }, 409)
+  const second = await post(valid)
+  await request(pat, 'POST', '/projects/' + second.id + '/responses', { action: 'cancel' })
+  await request(anna, 'PUT', '/products/' + oak, { ...product, active: false })
+  await post(valid, 400)
+  assert.equal((await request(pat, 'GET', '/products')).some(item => item.id === oak), false)
+  assert.equal((await request(pat, 'GET', '/projects/1')).materials[0].product_snapshot.active, true)
+})
