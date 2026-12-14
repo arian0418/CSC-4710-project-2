@@ -16,7 +16,8 @@ import {
 } from './schema.js'
 import { profile, getProfile } from './auth.js'
 import { quoteHistoryFields, getQuoteHistory, quoteRoutes } from './quotes.js'
-import { orderHistory, orderRoutes } from './orders.js'
+import { orderSchema, getOrder, orderRoutes } from './orders.js'
+import { billingFields, getBillingHistory, billingRoutes } from './billing.js'
 
 import { getActiveProduct } from './catalog.js'
 import { photoRoutes } from './photos.js'
@@ -95,12 +96,19 @@ const projectDetails = {
     rooms: T.Array(roomOutput),
     photos: T.Array(object({ id, mime: text() })),
     ...quoteHistoryFields,
-    ...orderHistory.schema
+    order: orderSchema,
+    ...billingFields
   }),
   handler: getProjectDetails
 }
 
-const scopedRoutes = [projectDetails, ...photoRoutes, ...quoteRoutes, ...orderRoutes]
+const scopedRoutes = [
+  projectDetails,
+  ...photoRoutes,
+  ...quoteRoutes,
+  ...orderRoutes,
+  ...billingRoutes
+]
 
 export const projectRoutes = [
   {
@@ -153,7 +161,8 @@ async function getProjectDetails(db, { project }) {
     rooms: await db.query(SELECT_ROOMS, [id]),
     photos: await db.query(SELECT_PHOTOS, [id]),
     ...(await getQuoteHistory(db, id)),
-    ...(await orderHistory.read(db, id))
+    order: (await getOrder(db, id)) ?? null,
+    ...(await getBillingHistory(db, id))
   }
 }
 
