@@ -21,7 +21,7 @@ export async function build(db = database()) {
   await app.register(rateLimit, { global: false })
   await app.register(swagger, { openapi: {
     info: { title: 'Anna Johnson Flooring', version: '1.0.0',
-      description: 'Login, then paste token into Authorize. UTC timestamps. Decimal outputs are strings. Test cards only.' },
+      description: 'CSC4710 Project 2 Backend API Spec' },
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }
   } })
   await app.register(swaggerUI, { routePrefix: '/docs' })
