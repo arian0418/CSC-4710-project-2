@@ -1,122 +1,209 @@
-import { test, after } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { build } from '../src/app.js'
-import { hashPassword } from '../src/passwords.js'
-import { createPool, insert } from '../src/db.js'
+import { createPool } from '../src/db.js'
+
+const PASSWORD = 'local test only!'
+const ADMIN_EMAIL = 'anna@example.org'
+const OTHER_EMAIL = 'other@example.org'
+const PROJECTS = '/projects'
+const PRODUCTS = '/products'
+const REGISTER = '/register'
+const LOGIN = '/login'
+const SCHEMA_FILE = new URL('../../db/schema.sql', import.meta.url)
+const client = {
+  first_name: 'Pat',
+  last_name: 'Smith',
+  address: '1 Main',
+  phone: '555-1234',
+  card_token: 'tok_visa',
+  email: 'pat@example.org',
+  password: PASSWORD
+}
+
+const oak = {
+  name: 'Oak',
+  category: 'Wood',
+  brand: 'Mill',
+  material: 'Oak',
+  color: 'Brown',
+  unit_price: 4,
+  unit: 'sqft'
+}
+const project = { service_address: '1 Main', preferred_start: '2026-03-01', budget: 3000 }
+const den = { name: 'Den', area: 500, removal: true }
+const bath = { name: 'Bath', length_ft: 3, width_ft: 4, removal: false }
+const photo = {
+  mime: 'image/png',
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+}
+const bill = { amount: 2500, note: 'Repair' }
 
 assert.equal(process.env.DATABASE, 'flooring_test', 'Use a disposable DATABASE=flooring_test')
 const db = createPool()
-await db.query('SELECT 1')
 const app = await build(db)
 after(() => app.close())
-const ddl = readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8')
-for (const sql of ddl.split(';')) if (sql.trim()) await db.query(sql)
 
-const password = 'local test only!'
-const client = { first_name: 'Pat', last_name: 'Smith', address: '1 Main', phone: '555-1234',
-  card_token: 'tok_visa', email: 'pat@example.org', password }
-const product = { name: 'Oak', category: 'Wood', brand: 'Mill', material: 'Oak',
-  color: 'Brown', unit_price: 4, unit: 'sqft' }
-
-async function request(token, method, url, payload, status = 200) {
-  const headers = token ? { authorization: 'Bearer ' + token } : {}
-  const r = await app.inject({ method, url, headers, payload })
-  assert.equal(r.statusCode, status, method + ' ' + url + ' ' + r.body.slice(0, 300))
-  return r.json()
-}
-const login = async email => (await request(null, 'POST', '/login', { email, password })).token
-let anna, pat, other, oak
+await initializeDatabase()
+const guest = createClient()
+const anna = await login(ADMIN_EMAIL)
+await guest.post(REGISTER, client)
+await guest.post(REGISTER, { ...client, email: OTHER_EMAIL })
 
 test('registration, sessions and catalog permissions', async () => {
-  const spec = await request(null, 'GET', '/docs/json')
-  assert.ok(spec.paths['/products'].post)
-  await request(null, 'GET', '/products', undefined, 401)
-  await request(null, 'POST', '/register', { ...client, role: 'contractor' }, 400)
-  await request(null, 'POST', '/register', client)
-  await request(null, 'POST', '/register', client, 409)
-  await request(null, 'POST', '/register', { ...client, email: 'other@example.org' })
-  await insert(db, 'users', { role: 'contractor', email: 'anna@example.org',
-    first_name: 'Anna', last_name: 'Johnson', password_hash: await hashPassword(password) })
-  pat = await login(client.email)
-  anna = await login('anna@example.org')
-  other = await login('other@example.org')
-  await request(pat, 'POST', '/products', product, 403)
-  oak = (await request(anna, 'POST', '/products', product)).id
-  assert.equal((await request(pat, 'GET', '/products'))[0].unit_price, '4.00')
+  const spec = await guest.get('/docs/json')
+  assert.ok(spec.paths[PRODUCTS].post)
+  await guest.get(PRODUCTS, 401)
+  await guest.post(REGISTER, { ...client, role: 'contractor' }, 400)
+  await guest.post(REGISTER, client, 409)
+  await guest.post(LOGIN, { email: client.email, password: 'incorrect password' }, 401)
+
   const session = await login(client.email)
-  await request(session, 'POST', '/logout')
-  await request(session, 'GET', '/me', undefined, 401)
+  await session.post(PRODUCTS, oak, 403)
+  await session.post('/logout')
+  await session.get('/me', 401)
 })
 
-const project = {
-  service_address: '1 Main', preferred_start: '2026-03-01', budget: 3000,
-  rooms: [{ name: 'Den', area: 500, removal: true }, { name: 'Bath', length_ft: 3, width_ft: 4, removal: false }]
+test('multi-room request through payment', async (context) => {
+  const pat = await login(client.email)
+  const other = await login(OTHER_EMAIL)
+  const { id: oakId } = await anna.post(PRODUCTS, oak)
+  assert.equal((await pat.get(PRODUCTS))[0].unit_price, '4.00')
+
+  const url = await submitProject(pat, oakId)
+  await other.get(url, 404)
+  await context.test('photo limits and ownership', () => verifyPhotos({ pat, other, url }))
+  const agreement = await negotiateQuote({ pat, url, oakId })
+  await context.test('installation requires all actuals', () => completeOrder(url, agreement))
+  await context.test('dispute, revision and concurrent payment', () => verifyBilling(pat, url))
+  await context.test('accepted quote, 10% overrun and dashboard permissions', () =>
+    verifyReports(pat, agreement.order)
+  )
+  await context.test('validation and rollback', () => verifyRollback(pat, oakId))
+  await context.test('rejection and cancellation', () => verifyClosure(pat, oakId))
+  await context.test('retirement preserves agreements', () => verifyRetirement({ pat, url, oakId }))
+})
+
+test('demo dashboard covers ties, unpaid aging, grace periods and inactive clients', async () => {
+  runScript('scripts/seed.js', { DEMO_PASSWORD: PASSWORD })
+  const shoppers = await report('window-shoppers')
+  assert.equal(shoppers.find((row) => row.first_name === 'Sam').requests, 3)
+  assert.equal((await report('popular')).at(-1).installed_area, '0.00')
+  assert.equal((await report('problem-customers'))[0].overdue_bills, 2)
+
+  await payWithinGracePeriod()
+  assert.deepEqual(await report('problem-customers'), [])
+  const excellent = await report('excellent-customers')
+  assert.equal(excellent.find((row) => row.first_name === 'Lee').average_hours, '6.00')
+
+  await db.query('UPDATE installations SET installed_area=1 WHERE installed_area=12')
+  await db.query('UPDATE installations SET installed_area=490 WHERE actual_quantity=605')
+  assert.equal((await report('largest')).length, 2)
+})
+
+async function submitProject(pat, oakId) {
+  const rooms = [den, bath].map((room) => ({ ...room, product_id: oakId }))
+  const { id } = await pat.post(PROJECTS, { ...project, rooms })
+  const url = `${PROJECTS}/${id}`
+  const details = await pat.get(url)
+  assert.equal(details.total_area, '512.00')
+  return url
 }
 
-test('multi-room agreement, installation, billing and race protection', async () => {
-  const payload = { ...project, rooms: project.rooms.map(r => ({ ...r, product_id: oak })) }
-  const post = (token, path, data, status) => request(token, 'POST', path, data, status)
-  const { id } = await post(pat, '/projects', payload)
-  const url = '/projects/' + id
-  const detail = () => request(pat, 'GET', url)
-  const submit = (token, path, data, status) => post(token, url + '/' + path, data, status)
-  await request(other, 'GET', url, undefined, 404)
-  const { rooms, total_area } = await detail()
-  assert.equal(total_area, '512.00')
-  const photo = { mime: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }
-  for (let n = 0; n < 5; n++) await submit(pat, 'photos', photo)
-  await submit(pat, 'photos', photo, 409)
-  assert.deepEqual(await request(pat, 'GET', url + '/photos?photo_id=1'), photo)
-  const box = await post(anna, '/products', { ...product, unit: 'box', coverage: 10, unit_price: 15 })
-  const quote = { scheduled_start: '2026-03-03', labor: 200, charges: [{ label: 'Discount', amount: -10 }],
-    materials: rooms.map((r, i) => ({ room_id: r.id, product_id: i ? box.id : oak, waste_percent: 10 })) }
-  const first = await submit(anna, 'quotes', quote)
-  await submit(pat, 'responses', { action: 'counter', quote_id: first.id, note: 'Less labor?' })
-  const second = await submit(anna, 'quotes', { ...quote, labor: 100 })
-  await submit(pat, 'responses', { action: 'accept', quote_id: first.id }, 409)
-  async function race(path, payload) {
-    const send = () => app.inject({ url: url + '/' + path, method: 'POST', payload, headers: { authorization: 'Bearer ' + pat } })
-    const responses = await Promise.all([send(), send()])
-    assert.deepEqual(responses.map(r => r.statusCode).sort(), [200, 409])
+async function verifyPhotos({ pat, other, url }) {
+  const photos = url + '/photos'
+  const first = await pat.post(photos, photo)
+  for (let count = 1; count < 5; count++) {
+    await pat.post(photos, photo)
   }
-  await race('responses', { action: 'accept', quote_id: second.id })
-  await request(anna, 'PUT', '/products/' + oak, { ...product, unit_price: 7 })
-  const agreement = await detail()
+  await pat.post(photos, photo, 409)
+
+  const download = photos + '?photo_id=' + first.id
+  assert.deepEqual(await pat.get(download), photo)
+  await other.get(download, 404)
+}
+
+async function negotiateQuote({ pat, url, oakId }) {
+  const quote = await prepareQuote(url, oakId)
+  const quotes = url + '/quotes'
+  const responses = url + '/responses'
+  const first = await anna.post(quotes, quote)
+  await pat.post(responses, { action: 'counter', quote_id: first.id, note: 'Less labor?' })
+
+  const second = await anna.post(quotes, { ...quote, labor: 100 })
+  await pat.post(responses, { action: 'accept', quote_id: first.id }, 409)
+  await pat.assertSingleSuccess(responses, { action: 'accept', quote_id: second.id })
+
+  await anna.put(PRODUCTS + '/' + oakId, { ...oak, unit_price: 7 })
+  const agreement = await pat.get(url)
   assert.equal(agreement.materials[0].product_snapshot.unit_price, '4.00')
   assert.equal(agreement.quotes[0].total, '2420.00')
   assert.equal(agreement.quotes[1].total, '2320.00')
   assert.equal(agreement.order.quote_id, second.id)
-  const bill = { amount: 2500, note: 'Repair' }
-  await submit(anna, 'bills', bill, 409)
-  await submit(anna, 'order', { status: 'in_progress', installed_on: '2026-03-03' })
-  const installations = agreement.materials.slice(2).map((m, i) => ({
-    material_id: m.id, actual_quantity: i ? 2 : 605, installed_area: i ? 12 : 500 }))
-  const completion = { status: 'completed', completed_on: '2026-03-05', installations }
-  await submit(anna, 'order', { ...completion, installations: installations.slice(0,1) }, 400)
-  await submit(anna, 'order', completion)
-  const version = await submit(anna, 'bills', bill)
-  const version_id = version.id
-  await submit(pat, 'messages', { version_id, note: 'Why?' })
-  await submit(anna, 'messages', { version_id, note: 'Repairs' })
-  assert.equal((await detail()).bill.status, 'disputed')
-  const revision = await submit(anna, 'bills', { version_id, amount: 2400, note: 'Credit' })
-  await submit(pat, 'payments', { version_id }, 409)
-  await race('payments', { version_id: revision.id })
-  await submit(anna, 'bills', { ...bill, version_id: revision.id }, 409)
-  const history = await detail()
+  return agreement
+}
+
+async function prepareQuote(url, oakId) {
+  const { rooms } = await anna.get(url)
+  const box = await anna.post(PRODUCTS, { ...oak, unit: 'box', coverage: 10, unit_price: 15 })
+  return {
+    scheduled_start: '2026-03-03',
+    labor: 200,
+    charges: [{ label: 'Discount', amount: -10 }],
+    materials: [
+      { room_id: rooms[0].id, product_id: oakId, waste_percent: 10 },
+      { room_id: rooms[1].id, product_id: box.id, waste_percent: 10 }
+    ]
+  }
+}
+
+async function completeOrder(url, { order, materials }) {
+  const path = url + '/order'
+  await anna.post(url + '/bills', bill, 409)
+  await anna.post(path, { status: 'in_progress', installed_on: '2026-03-03' })
+
+  const [wood, boxes] = materials.filter((item) => item.quote_id === order.quote_id)
+  const installations = [
+    { material_id: wood.id, actual_quantity: 605, installed_area: 500 },
+    { material_id: boxes.id, actual_quantity: 2, installed_area: 12 }
+  ]
+  const completion = { status: 'completed', completed_on: '2026-03-05' }
+  await anna.post(path, { ...completion, installations: installations.slice(0, 1) }, 400)
+  await anna.post(path, { ...completion, installations })
+}
+
+async function verifyBilling(pat, url) {
+  const bills = url + '/bills'
+  const messages = url + '/messages'
+  const payments = url + '/payments'
+  const { id: version_id } = await anna.post(bills, bill)
+  await pat.post(messages, { version_id, note: 'Why?' })
+  await anna.post(messages, { version_id, note: 'Repairs' })
+  assert.equal((await pat.get(url)).bill.status, 'disputed')
+
+  const revision = await anna.post(bills, { version_id, amount: 2400, note: 'Credit' })
+  await pat.post(payments, { version_id }, 409)
+  await pat.assertSingleSuccess(payments, { version_id: revision.id })
+  await anna.post(bills, { ...bill, version_id: revision.id }, 409)
+
+  const history = await pat.get(url)
   assert.equal(history.versions.length, 2)
   assert.equal(history.messages.length, 2)
   assert.equal(history.bill.status, 'paid')
-})
+}
 
-test('dashboard uses the accepted version and counts exactly 10% overrun', async () => {
-  const report = path => request(anna, 'GET', '/dashboard/' + path)
-  await request(pat, 'GET', '/dashboard/inactive', undefined, 403)
-  await request(anna, 'GET', '/dashboard/sales?month=2026-13', undefined, 400)
+function report(name) {
+  return anna.get('/dashboard/' + name)
+}
+
+async function verifyReports(pat, order) {
+  await pat.get('/dashboard/inactive', 403)
+  await anna.get('/dashboard/sales?month=2026-13', 400)
   assert.equal((await report('best-customers'))[0].total_paid, '2400.00')
   assert.deepEqual(await report('window-shoppers'), [])
-  const month = new Date().toISOString().slice(0,7)
+  const month = order.accepted_at.slice(0, 7)
   assert.equal((await report('sales?month=' + month))[0].quoted_amount, '2320.00')
   assert.equal((await report('inactive')).length, 1)
   assert.equal((await report('largest'))[0].total_area, '512.00')
@@ -125,46 +212,92 @@ test('dashboard uses the accepted version and counts exactly 10% overrun', async
   assert.deepEqual(await report('overdue'), [])
   assert.deepEqual(await report('problem-customers'), [])
   assert.equal((await report('excellent-customers'))[0].bills, 1)
-})
+}
 
-test('demo dashboard covers ties, unpaid aging, grace periods and inactive clients', async () => {
-  const { execFileSync } = await import('node:child_process')
-  execFileSync(process.execPath, ['scripts/seed.js'], { env: { ...process.env, DEMO_PASSWORD: password } })
-  const report = path => request(anna, 'GET', '/dashboard/' + path)
-  assert.equal((await report('window-shoppers'))[0].requests, 3)
-  assert.equal((await report('popular')).at(-1).installed_area, '0.00')
-  assert.equal((await report('problem-customers'))[0].overdue_bills, 2)
+async function payWithinGracePeriod() {
   const bills = await report('overdue')
   assert.equal(bills.length, 2)
-  const [{ id, version_id }] = await db.query('SELECT * FROM billing WHERE id=?', [bills[1].bill_id])
-  await request(await login('jo@example.org'), 'POST', '/projects/' +
-    (await db.query('SELECT project_id FROM billing WHERE id=?', [id]))[0].project_id + '/payments', { version_id })
-  assert.deepEqual(await report('problem-customers'), [])
-  assert.equal((await report('excellent-customers')).find(row => row.first_name === 'Lee').average_hours, '6.00')
-  await db.query('UPDATE installations SET installed_area=1 WHERE installed_area=12')
-  await db.query('UPDATE installations SET installed_area=490 WHERE actual_quantity=605')
-  assert.equal((await report('largest')).length, 2)
-})
+  const youngerBill = bills[1]
+  const [current] = await db.query('SELECT project_id, version_id FROM billing WHERE id=?', [
+    youngerBill.bill_id
+  ])
+  const jo = await login('jo@example.org')
+  await jo.post(`${PROJECTS}/${current.project_id}/payments`, { version_id: current.version_id })
+}
 
-test('invalid requests roll back, terminal responses close requests, catalog retirement preserves history', async () => {
-  const post = (payload, status) => request(pat, 'POST', '/projects', payload, status)
-  const room = { ...project.rooms[0], product_id: oak }
+async function verifyRollback(pat, oakId) {
+  const room = { ...den, product_id: oakId }
   const valid = { ...project, rooms: [room] }
-  const before = await request(pat, 'GET', '/projects')
-  await post({ ...valid, budget: null }, 400)
-  await post({ ...valid, preferred_start: '2026-02-29' }, 400)
-  await post({ ...valid, rooms: [{ ...room, length_ft: 10, width_ft: 50 }] }, 400)
-  await post({ ...valid, rooms: [room, { ...room, product_id: 9999 }] }, 400)
-  assert.deepEqual(await request(pat, 'GET', '/projects'), before)
-  const { id } = await post(valid)
-  const path = '/projects/' + id + '/responses'
-  await request(anna, 'POST', path, { action: 'reject' }, 400)
-  await request(anna, 'POST', path, { action: 'reject', note: 'No availability' })
-  await request(pat, 'POST', path, { action: 'cancel' }, 409)
-  const second = await post(valid)
-  await request(pat, 'POST', '/projects/' + second.id + '/responses', { action: 'cancel' })
-  await request(anna, 'PUT', '/products/' + oak, { ...product, active: false })
-  await post(valid, 400)
-  assert.equal((await request(pat, 'GET', '/products')).some(item => item.id === oak), false)
-  assert.equal((await request(pat, 'GET', '/projects/1')).materials[0].product_snapshot.active, true)
-})
+  const before = await pat.get(PROJECTS)
+
+  await pat.post(PROJECTS, { ...valid, budget: null }, 400)
+  await pat.post(PROJECTS, { ...valid, preferred_start: '2026-02-29' }, 400)
+  await pat.post(PROJECTS, { ...valid, rooms: [{ ...room, length_ft: 10, width_ft: 50 }] }, 400)
+  await pat.post(PROJECTS, { ...valid, rooms: [room, { ...room, product_id: 9999 }] }, 400)
+  assert.deepEqual(await pat.get(PROJECTS), before)
+}
+
+async function verifyClosure(pat, oakId) {
+  const request = { ...project, rooms: [{ ...den, product_id: oakId }] }
+  const first = await pat.post(PROJECTS, request)
+  const responses = `${PROJECTS}/${first.id}/responses`
+  await anna.post(responses, { action: 'reject' }, 400)
+  await anna.post(responses, { action: 'reject', note: 'No availability' })
+  await pat.post(responses, { action: 'cancel' }, 409)
+
+  const second = await pat.post(PROJECTS, request)
+  await pat.post(`${PROJECTS}/${second.id}/responses`, { action: 'cancel' })
+}
+
+async function verifyRetirement({ pat, url, oakId }) {
+  await anna.put(PRODUCTS + '/' + oakId, { ...oak, active: false })
+  await pat.post(PROJECTS, { ...project, rooms: [{ ...den, product_id: oakId }] }, 400)
+  const products = await pat.get(PRODUCTS)
+  assert.equal(
+    products.some((item) => item.id === oakId),
+    false
+  )
+  const history = await pat.get(url)
+  assert.equal(history.materials[0].product_snapshot.active, true)
+}
+
+async function initializeDatabase() {
+  const schema = readFileSync(SCHEMA_FILE, 'utf8')
+  for (const statement of schema.split(';')) {
+    if (statement.trim()) await db.query(statement)
+  }
+  runScript('scripts/admin.js', { ADMIN_EMAIL, ADMIN_PASSWORD: PASSWORD })
+}
+
+function runScript(script, settings) {
+  execFileSync(process.execPath, [script], { env: { ...process.env, ...settings } })
+}
+
+async function login(email) {
+  const { token } = await guest.post(LOGIN, { email, password: PASSWORD })
+  return createClient(token)
+}
+
+function createClient(token) {
+  const headers = token ? { authorization: 'Bearer ' + token } : {}
+  async function request(options, status = 200) {
+    const response = await app.inject({ ...options, headers })
+    const failure = `${options.method} ${options.url}`
+    assert.equal(response.statusCode, status, failure)
+    return response.json()
+  }
+
+  return {
+    get: (url, status) => request({ method: 'GET', url }, status),
+    post: (url, payload, status) => request({ method: 'POST', url, payload }, status),
+    put: (url, payload, status) => request({ method: 'PUT', url, payload }, status),
+    assertSingleSuccess: (url, payload) => assertSingleSuccess({ headers, url, payload })
+  }
+}
+
+async function assertSingleSuccess(options) {
+  const send = () => app.inject({ ...options, method: 'POST' })
+  const responses = await Promise.all([send(), send()])
+  const statuses = responses.map((response) => response.statusCode).sort()
+  assert.deepEqual(statuses, [200, 409])
+}
