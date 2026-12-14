@@ -1,5 +1,23 @@
 import mariadb from 'mariadb'
 
+export const TABLE = {
+  users: 'users',
+  products: 'products',
+  projects: 'projects',
+  rooms: 'rooms',
+  photos: 'photos',
+  quotes: 'quotes',
+  materials: 'materials',
+  charges: 'charges',
+  negotiations: 'negotiations',
+  orders: 'orders',
+  installations: 'installations',
+  bills: 'bills',
+  billVersions: 'bill_versions',
+  billMessages: 'bill_messages',
+  payments: 'payments'
+}
+
 const REQUIRED_SETTINGS = 'Set DATABASE and DB_USER'
 const UTC_SESSION = "SET time_zone = '+00:00'"
 
