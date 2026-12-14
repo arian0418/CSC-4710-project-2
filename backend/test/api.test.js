@@ -126,3 +126,22 @@ test('dashboard uses the accepted version and counts exactly 10% overrun', async
   assert.deepEqual(await report('problem-customers'), [])
   assert.equal((await report('excellent-customers'))[0].bills, 1)
 })
+
+test('demo dashboard covers ties, unpaid aging, grace periods and inactive clients', async () => {
+  const { execFileSync } = await import('node:child_process')
+  execFileSync(process.execPath, ['scripts/seed.js'], { env: { ...process.env, DEMO_PASSWORD: password } })
+  const report = path => request(anna, 'GET', '/dashboard/' + path)
+  assert.equal((await report('window-shoppers'))[0].requests, 3)
+  assert.equal((await report('popular')).at(-1).installed_area, '0.00')
+  assert.equal((await report('problem-customers'))[0].overdue_bills, 2)
+  const bills = await report('overdue')
+  assert.equal(bills.length, 2)
+  const [{ id, version_id }] = await db.query('SELECT * FROM billing WHERE id=?', [bills[1].bill_id])
+  await request(await login('jo@example.org'), 'POST', '/projects/' +
+    (await db.query('SELECT project_id FROM billing WHERE id=?', [id]))[0].project_id + '/payments', { version_id })
+  assert.deepEqual(await report('problem-customers'), [])
+  assert.equal((await report('excellent-customers')).find(row => row.first_name === 'Lee').average_hours, '6.00')
+  await db.query('UPDATE installations SET installed_area=1 WHERE installed_area=12')
+  await db.query('UPDATE installations SET installed_area=490 WHERE actual_quantity=605')
+  assert.equal((await report('largest')).length, 2)
+})
