@@ -1,100 +1,180 @@
 import { check } from './errors.js'
-import { insert, runInTransaction } from './db.js'
-import { object, T, id, pathId, amount, decimal, date, text, list, choice, nullable, timestamp } from './schema.js'
-import { profile, profileFields } from './auth.js'
-import { quoteHistory, quotes } from './quotes.js'
-import { orderHistory, orders } from './orders.js'
+import { insert, runInTransaction, TABLE } from './db.js'
+import {
+  object,
+  T,
+  id,
+  pathId,
+  amount,
+  decimal,
+  date,
+  text,
+  list,
+  choice,
+  nullable,
+  timestamp
+} from './schema.js'
+import { profile, getProfile } from './auth.js'
+import { quoteHistory, quoteRoutes } from './quotes.js'
+import { orderHistory, orderRoutes } from './orders.js'
+
+import { getActiveProduct } from './catalog.js'
+import { photoRoutes } from './photos.js'
+import { ROLE, PROJECT } from './workflow.js'
 
 const room = {
-  name: text(100), product_id: id, removal: T.Boolean(),
-  pattern: T.Optional(text(100)), current_floor: T.Optional(text(100))
+  name: text(100),
+  product_id: id,
+  removal: T.Boolean(),
+  pattern: T.Optional(text(100)),
+  current_floor: T.Optional(text(100))
 }
 const dimension = amount(0.01, 99999.99)
 const roomInput = T.Union([
   object({ ...room, area: amount(0.01, 99999999.99) }),
   object({ ...room, length_ft: dimension, width_ft: dimension })
 ])
-const roomOutput = object({ ...room, id, project_id: id,
-  area: decimal, length_ft: nullable(decimal), width_ft: nullable(decimal),
-  pattern: nullable(text()), current_floor: nullable(text()) })
-const project = { service_address: text(300), preferred_start: date,
-  preferred_end: T.Optional(date), budget: amount(), notes: T.Optional(text()) }
-const summary = { ...project, id, client_id: id, first_name: text(), last_name: text(),
-  status: choice('requested','quoted','countered','accepted','canceled','rejected'),
-  preferred_end: nullable(date), notes: nullable(text()), budget: decimal,
-  created_at: timestamp, total_area: decimal, order_status: nullable(text()), bill_status: nullable(text()) }
+const roomOutput = object({
+  ...room,
+  id,
+  project_id: id,
+  area: decimal,
+  length_ft: nullable(decimal),
+  width_ft: nullable(decimal),
+  pattern: nullable(text()),
+  current_floor: nullable(text())
+})
+const project = {
+  service_address: text(300),
+  preferred_start: date,
+  preferred_end: T.Optional(date),
+  budget: amount(),
+  notes: T.Optional(text())
+}
+const summary = {
+  ...project,
+  id,
+  client_id: id,
+  first_name: text(),
+  last_name: text(),
+  status: choice(...Object.values(PROJECT)),
+  preferred_end: nullable(date),
+  notes: nullable(text()),
+  budget: decimal,
+  created_at: timestamp,
+  total_area: decimal,
+  order_status: nullable(text()),
+  bill_status: nullable(text())
+}
 const overview = `SELECT p.*, u.first_name, u.last_name, o.status order_status, b.status bill_status,
   (SELECT SUM(area) FROM rooms WHERE project_id=p.id) total_area
   FROM projects p JOIN users u ON u.id=p.client_id
   LEFT JOIN orders o ON o.project_id=p.id LEFT JOIN billing b ON b.order_id=o.id`
-const photo = object({ mime: choice('image/jpeg','image/png'), data: T.String({
-  description: 'Base64 image without data URL prefix, up to 2 MiB', maxLength: 2796204
-}) })
 
-async function create(db, { user, body: { rooms, ...body } }) {
-  check(!body.preferred_end || body.preferred_start <= body.preferred_end, 'Invalid date range', 400)
-  const project_id = await insert(db, 'projects', { ...body, client_id: user.id })
-  for (const row of rooms) {
-    const [product] = await db.query('SELECT id FROM products WHERE id=? AND active', [row.product_id])
-    check(product, 'Unknown or retired product', 400)
-    // Multiply integer hundredths of a foot before rounding to hundredths of a square foot.
-    const area = row.area ?? Math.round(Math.round(row.length_ft * 100) * Math.round(row.width_ft * 100) / 100) / 100
-    await insert(db, 'rooms', { ...row, area, project_id })
-  }
-  return { id: project_id }
+const PROJECTS = '/projects'
+const PROJECT_BY_ID = PROJECTS + '/:id'
+const READ = 'GET'
+const WRITE = 'POST'
+const INVALID_RANGE = 'Invalid date range'
+const UNKNOWN_PROJECT = 'Unknown project'
+
+const SELECT_PROJECT = 'SELECT * FROM projects WHERE id=?'
+const LOCK_PROJECT = SELECT_PROJECT + ' FOR UPDATE'
+const SELECT_DETAILS = overview + ' WHERE p.id=?'
+const LIST_PROJECTS = overview + ' WHERE ? OR p.client_id=? ORDER BY p.id DESC'
+const SELECT_ROOMS = 'SELECT * FROM rooms WHERE project_id=? ORDER BY id'
+const SELECT_PHOTOS = 'SELECT id,mime FROM photos WHERE project_id=? ORDER BY slot'
+
+const projectDetails = {
+  method: READ,
+  path: '',
+  summary: 'Get project, agreement and complete history',
+  response: object({
+    ...summary,
+    client: profile,
+    rooms: T.Array(roomOutput),
+    photos: T.Array(object({ id, mime: text() })),
+    ...quoteHistory.schema,
+    ...orderHistory.schema
+  }),
+  handler: getProjectDetails
 }
 
-export function projects({ api, db }) {
-  api('POST', '/projects', 'Request flooring for one or more rooms', {
-    role: 'client', description: 'Each room needs area in square feet OR length_ft and width_ft. Dates use YYYY-MM-DD.',
-    body: object({ ...project, rooms: list(roomInput) })
-  }, req => runInTransaction(db, conn => create(conn, req)))
+const scopedRoutes = [projectDetails, ...photoRoutes, ...quoteRoutes, ...orderRoutes]
 
-  api('GET', '/projects', 'List visible projects, newest first', { response: T.Array(object(summary)) },
-    async ({ user }) => db.query(overview + " WHERE ?='contractor' OR p.client_id=? ORDER BY p.id DESC", [user.role, user.id]))
+export const projectRoutes = [
+  {
+    method: WRITE,
+    url: PROJECTS,
+    summary: 'Request flooring for one or more rooms',
+    role: ROLE.client,
+    description:
+      'Each room needs area in square feet OR length_ft and width_ft. Dates use YYYY-MM-DD.',
+    body: object({ ...project, rooms: list(roomInput) }),
+    handler: (request) => runInTransaction(request.server.db, (db) => createProject(db, request))
+  },
+  {
+    method: READ,
+    url: PROJECTS,
+    summary: 'List visible projects, newest first',
+    response: T.Array(object(summary)),
+    handler: listProjects
+  },
+  ...scopedRoutes.map(scopeToProject)
+]
 
-  function scoped(handler, lock = false) {
-    return req => runInTransaction(db, async conn => {
-      const [row] = await conn.query(`SELECT * FROM projects WHERE id=? ${lock ? 'FOR UPDATE' : ''}`, [req.params.id])
-      check(row && (req.user.role === 'contractor' || row.client_id === req.user.id), 'Unknown project', 404)
-      return handler(conn, row, req)
-    })
+function scopeToProject({ path, handler, ...route }) {
+  // Serialize changes on the project row before checking quote and bill versions.
+  const selectProject = route.method === WRITE ? LOCK_PROJECT : SELECT_PROJECT
+  return {
+    ...route,
+    url: PROJECT_BY_ID + path,
+    handler({ server, params, user, body, query }) {
+      return runInTransaction(server.db, async (db) => {
+        const [project] = await db.query(selectProject, [params.id])
+        const canView = user.role === ROLE.contractor || project?.client_id === user.id
+        check(project && canView, UNKNOWN_PROJECT, 404)
+        return handler(db, { project, user, body, query })
+      })
+    }
   }
-  function action(path, title, options, handler) {
-    api('POST', '/projects/:id/' + path, title, options, scoped(handler, true))
+}
+
+function listProjects({ server, user }) {
+  return server.db.query(LIST_PROJECTS, [user.role === ROLE.contractor, user.id])
+}
+
+async function getProjectDetails(db, { project }) {
+  const { id, client_id } = project
+  const [details] = await db.query(SELECT_DETAILS, [id])
+  return {
+    ...details,
+    client: await getProfile(db, client_id),
+    rooms: await db.query(SELECT_ROOMS, [id]),
+    photos: await db.query(SELECT_PHOTOS, [id]),
+    ...(await quoteHistory.read(db, id)),
+    ...(await orderHistory.read(db, id))
   }
-  api('GET', '/projects/:id', 'Get project, agreement and complete history', {
-    response: object({ ...summary, client: profile, rooms: T.Array(roomOutput), photos: T.Array(object({ id, mime: text() })),
-      ...quoteHistory.schema, ...orderHistory.schema })
-  }, scoped(async (conn, { id, client_id }) => {
-    const [row] = await conn.query(overview + ' WHERE p.id=?', [id])
-    const [client] = await conn.query(`SELECT ${profileFields} FROM users WHERE id=?`, [client_id])
-    return { ...row, client,
-      rooms: await conn.query('SELECT * FROM rooms WHERE project_id=? ORDER BY id', [id]),
-      photos: await conn.query('SELECT id,mime FROM photos WHERE project_id=? ORDER BY slot', [id]),
-      ...await quoteHistory.read(conn, id), ...await orderHistory.read(conn, id) }
-  }))
+}
 
-  action('photos', 'Attach one of up to five images', {
-    role: 'client', body: photo, bodyLimit: 3 * 1024 * 1024
-  }, async (conn, project, { body }) => {
-    check(['requested','countered','quoted'].includes(project.status), 'Project closed')
-    const data = Buffer.from(body.data, 'base64')
-    const signature = Buffer.from(body.mime === 'image/png' ? '89504e470d0a1a0a' : 'ffd8ff', 'hex')
-    check(data.length <= 2097152 && data.toString('base64') === body.data &&
-      data.subarray(0, signature.length).equals(signature), 'Invalid image', 400)
-    const rows = await conn.query('SELECT slot FROM photos WHERE project_id=?', [project.id])
-    check(rows.length < 5, 'Photo limit reached')
-    return { id: await insert(conn, 'photos', { project_id: project.id, slot: rows.length + 1, mime: body.mime, data }) }
-  })
+async function createProject(db, { user, body }) {
+  const { rooms, ...request } = body
+  const { preferred_start, preferred_end } = request
+  check(!preferred_end || preferred_start <= preferred_end, INVALID_RANGE, 400)
 
-  api('GET', '/projects/:id/photos', 'Read a project photo by photo_id', {
-    querystring: object({ photo_id: pathId }), response: photo
-  }, scoped(async (conn, project, { query }) => {
-    const [row] = await conn.query('SELECT mime,data FROM photos WHERE project_id=? AND id=?', [project.id, query.photo_id])
-    check(row, 'Unknown photo', 404)
-    return { mime: row.mime, data: row.data.toString('base64') }
-  }))
-  quotes(action)
-  orders(action)
+  const projectId = await insert(db, TABLE.projects, { ...request, client_id: user.id })
+  for (const room of rooms) {
+    await getActiveProduct(db, room.product_id)
+    await insert(db, TABLE.rooms, { ...room, area: calculateArea(room), project_id: projectId })
+  }
+  return { id: projectId }
+}
+
+function calculateArea({ area, length_ft, width_ft }) {
+  if (area !== undefined) return area
+
+  // Integer hundredths keep decimal feet exact until the final area rounding.
+  const length = Math.round(length_ft * 100)
+  const width = Math.round(width_ft * 100)
+  return Math.round((length * width) / 100) / 100
 }

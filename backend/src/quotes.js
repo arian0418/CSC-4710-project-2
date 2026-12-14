@@ -1,4 +1,5 @@
 import { check } from './errors.js'
+import { ROLE } from './workflow.js'
 import { insert } from './db.js'
 import { T, object, text, choice, id, date, timestamp, nullable, decimal, list, amount } from './schema.js'
 import { product } from './catalog.js'
@@ -36,7 +37,7 @@ export const quoteHistory = {
   }
 }
 
-async function issue(db, project, { body: { materials, charges = [], ...body } }) {
+async function issue(db, { project, body: { materials, charges = [], ...body } }) {
   check(['requested','countered'].includes(project.status), 'Awaiting a request or counterproposal')
   check(!body.scheduled_end || body.scheduled_end >= body.scheduled_start, 'Invalid schedule', 400)
   const rooms = await db.query('SELECT id FROM rooms WHERE project_id=?', [project.id])
@@ -61,16 +62,8 @@ async function issue(db, project, { body: { materials, charges = [], ...body } }
   return { id: quote_id }
 }
 
-export function quotes(action) {
-  action('quotes', 'Quote one product per room using current catalog prices', {
-    role: 'contractor', body: object(quote),
-    description: 'Use requested or substitute product IDs. Labor is a dollar amount. Negative charges are discounts. Waste is a percentage (10 means 10%).'
-  }, issue)
 
-  action('responses', 'Respond to the latest quote or close an open request', {
-    description: 'Include the latest quote_id if one exists. Client counters and contractor rejections require a note. Acceptance creates an order. Returns the negotiation ID.',
-    body: object({ action: responseActions, quote_id: T.Optional(id), note: T.Optional(text()) })
-  }, async (db, project, { body, user }) => {
+async function respondToQuote(db, {project, body, user }) {
     const status = { accept: 'accepted', counter: 'countered', reject: 'rejected', cancel: 'canceled' }[body.action]
     check(['requested','countered','quoted'].includes(project.status), 'Request closed')
     if (user.role === 'contractor') {
@@ -85,5 +78,13 @@ export function quotes(action) {
     await db.query('UPDATE projects SET status=? WHERE id=?', [status, project.id])
     if (status === 'accepted') await insert(db, 'orders', { project_id: project.id, quote_id: latest.id })
     return { id: responseId }
-  })
 }
+
+export const quoteRoutes = [
+{method: 'POST', path: '/quotes', summary: 'Quote one product per room using current catalog prices',
+    role: ROLE.contractor, body: object(quote),
+    description: 'Use requested or substitute product IDs. Labor is a dollar amount. Negative charges are discounts. Waste is a percentage (10 means 10%).', handler: issue},
+{method: 'POST', path: '/responses', summary: 'Respond to the latest quote or close an open request',
+    description: 'Include the latest quote_id if one exists. Client counters and contractor rejections require a note. Acceptance creates an order. Returns the negotiation ID.',
+    body: object({ action: responseActions, quote_id: T.Optional(id), note: T.Optional(text()) }), handler: respondToQuote}
+]

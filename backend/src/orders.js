@@ -1,4 +1,5 @@
 import { check } from './errors.js'
+import { ROLE } from './workflow.js'
 import { insert } from './db.js'
 import { T, object, text, choice, id, date, timestamp, nullable, decimal, list, amount } from './schema.js'
 
@@ -26,7 +27,7 @@ export const orderHistory = {
 const installation = object({ material_id: id, actual_quantity: amount(0.01),
   installed_area: amount(0.01, 99999999.99) })
 
-async function updateOrder(db, project, { body }) {
+async function updateOrder(db, { project, body }) {
   const [order] = await db.query('SELECT * FROM orders WHERE project_id=?', [project.id])
   check(order && ['scheduled','in_progress'].includes(order.status), 'No active order')
   const { status, notes, completed_on, installations } = body
@@ -56,40 +57,40 @@ async function current(db, project, versionId) {
   return bill
 }
 
-export function orders(action) {
-  action('order', 'Start, cancel or complete an order with actual usage per material', {
-    description: 'Completion needs installed_on (unless already recorded), completed_on and one entry per accepted material ID. Supply actual_quantity in selling units and installed_area in square feet.',
-    role: 'contractor', body: object({ status: orderStatus, installed_on: T.Optional(date),
-      completed_on: T.Optional(date), notes: T.Optional(text()), installations: T.Optional(list(installation)) })
-  }, updateOrder)
 
-  action('bills', 'Issue final amount or revise using current version_id', {
-    description: 'The note explains credits or changes. Return value is the new version ID. Omit version_id on first issue.',
-    role: 'contractor', body: object({ amount: amount(), note: text(), version_id: T.Optional(id) })
-  }, async (db, project, { body }) => {
+async function issueBill(db, {project, body }) {
     const [order] = await db.query("SELECT id FROM orders WHERE project_id=? AND status='completed'", [project.id])
     check(order, 'Complete the order first')
     const bill = await current(db, project, body.version_id)
     const bill_id = bill?.id ?? await insert(db, 'bills', { order_id: order.id })
     return { id: await insert(db, 'bill_versions', { bill_id, amount: body.amount, note: body.note }) }
-  })
+}
 
-  action('messages', 'Dispute a bill as client or reply as contractor', {
-    body: object(message)
-  }, async (db, project, { user, body }) => {
+async function addBillMessage(db, {project, user, body }) {
     const bill = await current(db, project, body.version_id)
     const client = user.role === 'client'
     check(client || bill.status === 'disputed', 'No dispute to reply to')
     return { id: await insert(db, 'bill_messages', { ...body, author_id: user.id, action: client ? 'dispute' : 'reply' }) }
-  })
+}
 
-  action('payments', 'Pay current bill in full using registered test card', {
-    role: 'client', body: object({ version_id: id })
-  }, async (db, project, { body, user }) => {
+async function payBill(db, {project, body, user }) {
     const bill = await current(db, project, body.version_id)
     const [client] = await db.query('SELECT card_token FROM users WHERE id=?', [user.id])
     check(client.card_token, 'Missing registered card')
     await insert(db, 'payments', { bill_id: bill.id, version_id: bill.version_id })
     return { id: bill.id }
-  })
 }
+
+export const orderRoutes = [
+{method: 'POST', path: '/order', summary: 'Start, cancel or complete an order with actual usage per material',
+    description: 'Completion needs installed_on (unless already recorded), completed_on and one entry per accepted material ID. Supply actual_quantity in selling units and installed_area in square feet.',
+    role: ROLE.contractor, body: object({ status: orderStatus, installed_on: T.Optional(date),
+      completed_on: T.Optional(date), notes: T.Optional(text()), installations: T.Optional(list(installation)) }), handler: updateOrder},
+{method: 'POST', path: '/bills', summary: 'Issue final amount or revise using current version_id',
+    description: 'The note explains credits or changes. Return value is the new version ID. Omit version_id on first issue.',
+    role: ROLE.contractor, body: object({ amount: amount(), note: text(), version_id: T.Optional(id) }), handler: issueBill},
+{method: 'POST', path: '/messages', summary: 'Dispute a bill as client or reply as contractor',
+    body: object(message), handler: addBillMessage},
+{method: 'POST', path: '/payments', summary: 'Pay current bill in full using registered test card',
+    role: 'client', body: object({ version_id: id }), handler: payBill}
+]
