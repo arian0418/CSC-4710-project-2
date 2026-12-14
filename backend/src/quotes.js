@@ -2,7 +2,7 @@ import { check } from './errors.js'
 import { ROLE, PROJECT, RESPONSE, AWAITING_QUOTE, OPEN_PROJECTS } from './workflow.js'
 import { insert, TABLE } from './db.js'
 import {
-  T,
+  Type,
   object,
   text,
   choice,
@@ -14,21 +14,23 @@ import {
   list,
   amount
 } from './schema.js'
-import { product, getActiveProduct } from './catalog.js'
+import { productSchema, getActiveProduct } from './catalog.js'
 
 const responseActions = choice(...Object.values(RESPONSE))
-const charge = { label: text(120), amount: amount(-999999999.99) }
-const material = { room_id: id, product_id: id, waste_percent: amount(0, 100) }
-const quote = {
+const chargeFields = { label: text(120), amount: amount(-999999999.99) }
+const materialFields = { room_id: id, product_id: id, waste_percent: amount(0, 100) }
+
+const quoteFields = {
   scheduled_start: date,
-  scheduled_end: T.Optional(date),
+  scheduled_end: Type.Optional(date),
   labor: amount(),
-  note: T.Optional(text()),
-  materials: list(object(material)),
-  charges: T.Optional(T.Array(object(charge), { maxItems: 100 }))
+  note: Type.Optional(text()),
+  materials: list(object(materialFields)),
+  charges: Type.Optional(Type.Array(object(chargeFields), { maxItems: 100 }))
 }
+
 export const quoteHistoryFields = {
-  quotes: T.Array(
+  quotes: Type.Array(
     object({
       id,
       project_id: id,
@@ -42,12 +44,12 @@ export const quoteHistoryFields = {
       total: decimal
     })
   ),
-  materials: T.Array(
+  materials: Type.Array(
     object({
-      ...material,
+      ...materialFields,
       id,
       quote_id: id,
-      product_snapshot: product,
+      product_snapshot: productSchema,
       waste_percent: decimal,
       quantity: decimal,
       unit_price: decimal,
@@ -56,8 +58,8 @@ export const quoteHistoryFields = {
       installed_area: nullable(decimal)
     })
   ),
-  charges: T.Array(object({ id, quote_id: id, label: text(), amount: decimal })),
-  negotiations: T.Array(
+  charges: Type.Array(object({ id, quote_id: id, label: text(), amount: decimal })),
+  negotiations: Type.Array(
     object({
       id,
       project_id: id,
@@ -76,7 +78,7 @@ export const quoteRoutes = [
     path: '/quotes',
     summary: 'Quote one product per room using current catalog prices',
     role: ROLE.contractor,
-    body: object(quote),
+    body: object(quoteFields),
     description:
       'Use requested or substitute product IDs. Labor is a dollar amount. Negative charges are discounts. Waste is a percentage (10 means 10%).',
     handler: issueQuote
@@ -87,7 +89,11 @@ export const quoteRoutes = [
     summary: 'Respond to the latest quote or close an open request',
     description:
       'Include the latest quote_id if one exists. Client counters and contractor rejections require a note. Acceptance creates an order. Returns the negotiation ID.',
-    body: object({ action: responseActions, quote_id: T.Optional(id), note: T.Optional(text()) }),
+    body: object({
+      action: responseActions,
+      quote_id: Type.Optional(id),
+      note: Type.Optional(text())
+    }),
     handler: respondToQuote
   }
 ]
@@ -151,7 +157,8 @@ function validateQuote(project, { scheduled_start, scheduled_end }) {
 async function recordMaterials(db, { quoteId, rooms, materials }) {
   const unquotedRooms = new Set(rooms.map((room) => room.id))
   for (const item of materials) {
-    check(unquotedRooms.delete(item.room_id), QUOTE_ERROR.room, 400)
+    check(unquotedRooms.has(item.room_id), QUOTE_ERROR.room, 400)
+    unquotedRooms.delete(item.room_id)
     const estimate = await estimateMaterial(db, item)
     await insert(db, TABLE.materials, { ...item, quote_id: quoteId, ...estimate })
   }

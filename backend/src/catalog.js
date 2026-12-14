@@ -1,7 +1,9 @@
 import { check } from './errors.js'
 import { ROLE } from './workflow.js'
 import { insert, TABLE } from './db.js'
-import { T, object, text, choice, amount, decimal, nullable, id } from './schema.js'
+import { Type, object, text, choice, amount, decimal, nullable, id } from './schema.js'
+
+const SQUARE_FOOT = 'sqft'
 
 const productFields = {
   name: text(120),
@@ -10,20 +12,22 @@ const productFields = {
   material: text(80),
   color: text(80),
   unit_price: amount(0.01, 99999999.99),
-  unit: choice('sqft', 'box', 'piece'),
+  unit: choice(SQUARE_FOOT, 'box', 'piece'),
   dimensions: nullable(text(100)),
-  coverage: nullable(T.Number({ minimum: 0.0001, maximum: 999999.9999, multipleOf: 0.0001 })),
+  coverage: nullable(Type.Number({ minimum: 0.0001, maximum: 999999.9999, multipleOf: 0.0001 })),
   description: nullable(text()),
-  active: T.Boolean()
+  active: Type.Boolean()
 }
+
 const productInput = object({
   ...productFields,
-  dimensions: T.Optional(productFields.dimensions),
-  coverage: T.Optional(productFields.coverage),
-  description: T.Optional(productFields.description),
-  active: T.Optional(T.Boolean({ default: true }))
+  dimensions: Type.Optional(productFields.dimensions),
+  coverage: Type.Optional(productFields.coverage),
+  description: Type.Optional(productFields.description),
+  active: Type.Optional(Type.Boolean({ default: true }))
 })
-export const product = object({
+
+export const productSchema = object({
   ...productFields,
   id,
   unit_price: decimal,
@@ -31,7 +35,6 @@ export const product = object({
 })
 
 const PRODUCTS = '/products'
-const SQUARE_FOOT = 'sqft'
 const COVERAGE_REQUIRED = 'Provide square feet per box or piece'
 const UNKNOWN_PRODUCT = 'Unknown product'
 const UNAVAILABLE_PRODUCT = 'Unknown or retired product'
@@ -41,7 +44,7 @@ export const catalogRoutes = [
     method: 'GET',
     url: PRODUCTS,
     summary: 'List products (includes retired products for Anna)',
-    response: T.Array(product),
+    response: Type.Array(productSchema),
     handler: listProducts
   },
   {

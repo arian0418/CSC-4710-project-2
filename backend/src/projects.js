@@ -2,9 +2,8 @@ import { check } from './errors.js'
 import { insert, runInTransaction, TABLE } from './db.js'
 import {
   object,
-  T,
+  Type,
   id,
-  pathId,
   amount,
   decimal,
   date,
@@ -18,25 +17,26 @@ import { profile, getProfile } from './auth.js'
 import { quoteHistoryFields, getQuoteHistory, quoteRoutes } from './quotes.js'
 import { orderSchema, getOrder, orderRoutes } from './orders.js'
 import { billingFields, getBillingHistory, billingRoutes } from './billing.js'
-
 import { getActiveProduct } from './catalog.js'
 import { photoRoutes } from './photos.js'
 import { ROLE, PROJECT } from './workflow.js'
 
-const room = {
+const roomFields = {
   name: text(100),
   product_id: id,
-  removal: T.Boolean(),
-  pattern: T.Optional(text(100)),
-  current_floor: T.Optional(text(100))
+  removal: Type.Boolean(),
+  pattern: Type.Optional(text(100)),
+  current_floor: Type.Optional(text(100))
 }
+
 const dimension = amount(0.01, 99999.99)
-const roomInput = T.Union([
-  object({ ...room, area: amount(0.01, 99999999.99) }),
-  object({ ...room, length_ft: dimension, width_ft: dimension })
+const roomInput = Type.Union([
+  object({ ...roomFields, area: amount(0.01, 99999999.99) }),
+  object({ ...roomFields, length_ft: dimension, width_ft: dimension })
 ])
+
 const roomOutput = object({
-  ...room,
+  ...roomFields,
   id,
   project_id: id,
   area: decimal,
@@ -45,15 +45,17 @@ const roomOutput = object({
   pattern: nullable(text()),
   current_floor: nullable(text())
 })
-const project = {
+
+const projectFields = {
   service_address: text(300),
   preferred_start: date,
-  preferred_end: T.Optional(date),
+  preferred_end: Type.Optional(date),
   budget: amount(),
-  notes: T.Optional(text())
+  notes: Type.Optional(text())
 }
-const summary = {
-  ...project,
+
+const summaryFields = {
+  ...projectFields,
   id,
   client_id: id,
   first_name: text(),
@@ -67,10 +69,14 @@ const summary = {
   order_status: nullable(text()),
   bill_status: nullable(text())
 }
-const overview = `SELECT p.*, u.first_name, u.last_name, o.status order_status, b.status bill_status,
-  (SELECT SUM(area) FROM rooms WHERE project_id=p.id) total_area
-  FROM projects p JOIN users u ON u.id=p.client_id
-  LEFT JOIN orders o ON o.project_id=p.id LEFT JOIN billing b ON b.order_id=o.id`
+
+const PROJECT_OVERVIEW = `
+  SELECT p.*, u.first_name, u.last_name, o.status order_status, b.status bill_status,
+         (SELECT SUM(area) FROM rooms WHERE project_id=p.id) total_area
+  FROM projects p
+  JOIN users u ON u.id=p.client_id
+  LEFT JOIN orders o ON o.project_id=p.id
+  LEFT JOIN billing b ON b.order_id=o.id`
 
 const PROJECTS = '/projects'
 const PROJECT_BY_ID = PROJECTS + '/:id'
@@ -81,8 +87,8 @@ const UNKNOWN_PROJECT = 'Unknown project'
 
 const SELECT_PROJECT = 'SELECT * FROM projects WHERE id=?'
 const LOCK_PROJECT = SELECT_PROJECT + ' FOR UPDATE'
-const SELECT_DETAILS = overview + ' WHERE p.id=?'
-const LIST_PROJECTS = overview + ' WHERE ? OR p.client_id=? ORDER BY p.id DESC'
+const SELECT_DETAILS = PROJECT_OVERVIEW + ' WHERE p.id=?'
+const LIST_PROJECTS = PROJECT_OVERVIEW + ' WHERE ? OR p.client_id=? ORDER BY p.id DESC'
 const SELECT_ROOMS = 'SELECT * FROM rooms WHERE project_id=? ORDER BY id'
 const SELECT_PHOTOS = 'SELECT id,mime FROM photos WHERE project_id=? ORDER BY slot'
 
@@ -91,10 +97,10 @@ const projectDetails = {
   path: '',
   summary: 'Get project, agreement and complete history',
   response: object({
-    ...summary,
+    ...summaryFields,
     client: profile,
-    rooms: T.Array(roomOutput),
-    photos: T.Array(object({ id, mime: text() })),
+    rooms: Type.Array(roomOutput),
+    photos: Type.Array(object({ id, mime: text() })),
     ...quoteHistoryFields,
     order: orderSchema,
     ...billingFields
@@ -118,14 +124,14 @@ export const projectRoutes = [
     role: ROLE.client,
     description:
       'Each room needs area in square feet OR length_ft and width_ft. Dates use YYYY-MM-DD.',
-    body: object({ ...project, rooms: list(roomInput) }),
+    body: object({ ...projectFields, rooms: list(roomInput) }),
     handler: (request) => runInTransaction(request.server.db, (db) => createProject(db, request))
   },
   {
     method: READ,
     url: PROJECTS,
     summary: 'List visible projects, newest first',
-    response: T.Array(object(summary)),
+    response: Type.Array(object(summaryFields)),
     handler: listProjects
   },
   ...scopedRoutes.map(scopeToProject)

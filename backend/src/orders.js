@@ -1,7 +1,18 @@
 import { check } from './errors.js'
 import { ROLE, ORDER } from './workflow.js'
 import { insert, TABLE } from './db.js'
-import { T, object, text, choice, id, date, timestamp, nullable, list, amount } from './schema.js'
+import {
+  Type,
+  object,
+  text,
+  choice,
+  id,
+  date,
+  timestamp,
+  nullable,
+  list,
+  amount
+} from './schema.js'
 
 const orderStatus = choice(ORDER.inProgress, ORDER.completed, ORDER.canceled)
 export const orderSchema = nullable(
@@ -33,10 +44,10 @@ export const orderRoutes = [
     role: ROLE.contractor,
     body: object({
       status: orderStatus,
-      installed_on: T.Optional(date),
-      completed_on: T.Optional(date),
-      notes: T.Optional(text()),
-      installations: T.Optional(list(installation))
+      installed_on: Type.Optional(date),
+      completed_on: Type.Optional(date),
+      notes: Type.Optional(text()),
+      installations: Type.Optional(list(installation))
     }),
     handler: updateOrder
   }
@@ -97,7 +108,8 @@ async function recordInstallations(db, { quoteId, installations }) {
   const remaining = new Set(materials.map((material) => material.id))
 
   for (const installation of installations) {
-    check(remaining.delete(installation.material_id), ORDER_ERROR.material, 400)
+    check(remaining.has(installation.material_id), ORDER_ERROR.material, 400)
+    remaining.delete(installation.material_id)
     await insert(db, TABLE.installations, installation)
   }
   check(remaining.size === 0, ORDER_ERROR.missing, 400)

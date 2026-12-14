@@ -1,6 +1,6 @@
 import { insert, TABLE } from './db.js'
 import { check } from './errors.js'
-import { object, T, pathId, choice } from './schema.js'
+import { object, Type, pathId, choice } from './schema.js'
 import { ROLE, OPEN_PROJECTS } from './workflow.js'
 
 const PHOTO_PATH = '/photos'
@@ -15,7 +15,7 @@ const SIGNATURES = {
 
 const photo = object({
   mime: choice(...Object.keys(SIGNATURES)),
-  data: T.String({
+  data: Type.String({
     description: 'Base64 image without data URL prefix, up to 2 MiB',
     maxLength: 4 * Math.ceil(MAX_BYTES / 3)
   })

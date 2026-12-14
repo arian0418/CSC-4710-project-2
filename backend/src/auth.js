@@ -4,11 +4,11 @@ import { hashPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from './passwo
 import { insert, TABLE } from './db.js'
 import { ROLE } from './workflow.js'
 import { check } from './errors.js'
-import { T, object, text, id, choice, nullable } from './schema.js'
+import { Type, object, text, id, choice, nullable } from './schema.js'
 
 const credentials = {
-  email: T.String({ format: 'email', maxLength: 254 }),
-  password: T.String({
+  email: Type.String({ format: 'email', maxLength: 254 }),
+  password: Type.String({
     minLength: MIN_PASSWORD_LENGTH,
     maxLength: MAX_PASSWORD_LENGTH,
     pattern: '\\S',
@@ -20,7 +20,7 @@ const contact = {
   first_name: text(80),
   last_name: text(80),
   address: text(300),
-  phone: T.String({ pattern: '^(?=(?:[^0-9]*[0-9]){7})[+0-9 ().-]{7,30}$' })
+  phone: Type.String({ pattern: '^(?=(?:[^0-9]*[0-9]){7})[+0-9 ().-]{7,30}$' })
 }
 
 export const profile = object({

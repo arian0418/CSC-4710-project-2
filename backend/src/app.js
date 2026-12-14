@@ -37,9 +37,9 @@ export async function build(db = createPool()) {
   app.decorate('db', db)
   app.decorateRequest('user', null)
   app.addHook('onClose', () => db.end())
-  app.setErrorHandler(sendError)
 
   await registerPlugins(app)
+  app.setErrorHandler(sendError)
   for (const route of routes) {
     registerRoute(app, route)
   }

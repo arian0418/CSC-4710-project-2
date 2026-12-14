@@ -1,7 +1,7 @@
 import { check } from './errors.js'
 import { ROLE, ORDER } from './workflow.js'
 import { insert, TABLE } from './db.js'
-import { T, object, text, choice, id, timestamp, nullable, decimal, amount } from './schema.js'
+import { Type, object, text, choice, id, timestamp, nullable, decimal, amount } from './schema.js'
 
 const BILL = { open: 'open', disputed: 'disputed', paid: 'paid' }
 const MESSAGE = { dispute: 'dispute', reply: 'reply' }
@@ -21,10 +21,10 @@ export const billingFields = {
       paid_at: nullable(timestamp)
     })
   ),
-  versions: T.Array(
+  versions: Type.Array(
     object({ id, bill_id: id, created_at: timestamp, amount: decimal, note: text() })
   ),
-  messages: T.Array(
+  messages: Type.Array(
     object({
       ...message,
       id,
@@ -43,7 +43,7 @@ export const billingRoutes = [
     description:
       'The note explains credits or changes. Return value is the new version ID. Omit version_id on first issue.',
     role: ROLE.contractor,
-    body: object({ amount: amount(), note: text(), version_id: T.Optional(id) }),
+    body: object({ amount: amount(), note: text(), version_id: Type.Optional(id) }),
     handler: issueBill
   },
   {

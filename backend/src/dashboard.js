@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { T, id, object, text, decimal, timestamp, date, nullable } from './schema.js'
-
+import { Type, id, object, text, decimal, timestamp, date, nullable } from './schema.js'
 import { ROLE } from './workflow.js'
 
 const QUERY_FILE = new URL('../../sql.txt', import.meta.url)
@@ -8,13 +7,13 @@ const INVALID_NUMBERING = 'Check dashboard query numbering in sql.txt'
 const SALES = 'sales'
 const POPULAR = 'popular'
 const monthFilter = object({
-  month: T.String({ pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$', examples: ['2026-03'] })
+  month: Type.String({ pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$', examples: ['2026-03'] })
 })
 
 const reports = {
   'best-customers': { completed_projects: id, total_paid: decimal },
   'window-shoppers': { requests: id },
-  sales: {
+  [SALES]: {
     project_id: id,
     service_address: text(),
     quote_id: id,
@@ -31,7 +30,7 @@ const reports = {
     total_area: decimal,
     total_price: decimal
   },
-  popular: { product_id: id, name: text(), installed_area: decimal },
+  [POPULAR]: { product_id: id, name: text(), installed_area: decimal },
   overruns: {
     project_id: id,
     product_id: id,
@@ -62,7 +61,7 @@ function buildReportRoute([path, fields], index) {
     summary: sql.split('\n')[0].slice(3),
     role: ROLE.contractor,
     querystring: path === SALES ? monthFilter : undefined,
-    response: T.Array(object(reportFields)),
+    response: Type.Array(object(reportFields)),
     handler: ({ server, query }) => server.db.query(sql, reportParameters(path, query))
   }
 }
