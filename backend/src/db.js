@@ -6,7 +6,7 @@ export function database() {
   return mariadb.createPool({
     host: HOST, port: Number(DB_PORT || 3306), socketPath: DB_SOCKET,
     user: DB_USER, password: PASSWORD, database: DATABASE,
-    connectionLimit: 5, insertIdAsNumber: true, dateStrings: true,
+    connectionLimit: 5, insertIdAsNumber: true, dateStrings: true, autoJsonMap: false,
     initSql: "SET time_zone = '+00:00'"
   })
 }

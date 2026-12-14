@@ -1,3 +1,4 @@
+import { projects } from './projects.js'
 import Fastify from 'fastify'
 import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
@@ -46,6 +47,6 @@ export async function build(db = database()) {
       }
     })
   }
-  for (const routes of [auth, catalog]) routes({ db, api })
+  for (const routes of [auth, catalog, projects]) routes({ db, api })
   return app
 }
