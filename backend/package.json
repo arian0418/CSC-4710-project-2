@@ -1,0 +1,23 @@
+{
+  "name": "flooring-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --env-file-if-exists=.env --test",
+    "admin": "node --env-file-if-exists=.env scripts/admin.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "@node-rs/argon2": "^2.2.2",
+    "@sinclair/typebox": "^0.34.52",
+    "fastify": "^5.12.9",
+    "mariadb": "^3.5.5"
+  }
+}
