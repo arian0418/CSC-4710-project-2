@@ -28,7 +28,7 @@ export async function transaction(pool, work) {
 
 // Only closed schemas and internally defined fields may supply column names.
 export async function insert(db, table, row) {
-  const columns = Object.keys(row).map(mariadb.escapeId)
+  const columns = Object.keys(row).map(key => db.escapeId(key))
   const result = await db.query(
     `INSERT INTO ${table} (${columns}) VALUES (${columns.map(() => '?')})`, Object.values(row))
   return result.insertId
