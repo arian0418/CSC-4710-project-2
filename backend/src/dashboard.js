@@ -1,0 +1,35 @@
+import { readFileSync } from 'node:fs'
+import { T, id, object, text, decimal, timestamp, date, nullable } from './schema.js'
+
+const statements = readFileSync(new URL('../../sql.txt', import.meta.url), 'utf8').trim().split(/;\s*/).filter(Boolean)
+const reports = {
+  'best-customers': { completed_projects: id, total_paid: decimal },
+  'window-shoppers': { requests: id },
+  sales: { project_id: id, service_address: text(), quote_id: id, accepted_at: timestamp,
+    quoted_amount: decimal, scheduled_start: date, scheduled_end: nullable(date) },
+  inactive: { email: text() },
+  largest: { order_id: id, project_id: id, completed_on: date, total_area: decimal, total_price: decimal },
+  popular: { product_id: id, name: text(), installed_area: decimal },
+  overruns: { project_id: id, product_id: id, product: text(), unit: text(),
+    estimated: decimal, actual: decimal, percentage_difference: decimal, additional_cost: decimal },
+  overdue: { bill_id: id, bill_date: timestamp, amount_due: decimal, days_outstanding: id },
+  'problem-customers': { overdue_bills: id },
+  'excellent-customers': { bills: id, total_paid: decimal, average_hours: decimal }
+}
+const client = { client_id: id, first_name: text(), last_name: text() }
+
+export function dashboard({ api, db }) {
+  Object.entries(reports).forEach(([path, fields], index) => {
+    const sql = statements[index]
+    if (!sql?.startsWith(`-- ${index + 1}. `)) throw Error('Check dashboard query numbering in sql.txt')
+    const monthly = path === 'sales'
+    api('GET', '/dashboard/' + path, sql.split('\n')[0].slice(3), {
+      role: 'contractor',
+      querystring: monthly ? object({ month: T.String({ pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$', examples: ['2026-03'] }) }) : undefined,
+      response: T.Array(object(path === 'popular' ? fields : { ...client, ...fields }))
+    }, async ({ query }) => {
+      const start = query.month + '-01'
+      return db.query(sql, monthly ? [start, start] : [])
+    })
+  })
+}

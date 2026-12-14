@@ -1,0 +1,86 @@
+-- 1. Best Customers
+SELECT u.id client_id, u.first_name, u.last_name, COUNT(*) completed_projects, SUM(b.amount) total_paid
+FROM users u JOIN billing b ON b.client_id=u.id JOIN orders o ON o.id=b.order_id
+WHERE o.status='completed' AND b.paid_at IS NOT NULL
+GROUP BY u.id, u.first_name, u.last_name
+ORDER BY total_paid DESC, u.id;
+
+-- 2. Window Shoppers
+SELECT u.id client_id, u.first_name, u.last_name, COUNT(*) requests
+FROM users u JOIN projects p ON p.client_id=u.id LEFT JOIN orders o ON o.project_id=p.id
+GROUP BY u.id, u.first_name, u.last_name
+HAVING COUNT(*) >= 3 AND COUNT(o.id)=0
+ORDER BY requests DESC, u.id;
+
+-- 3. This Month's Flooring Sales
+-- Bind both parameters to the first day of the requested month, e.g. '2026-03-01'.
+SELECT u.id client_id, u.first_name, u.last_name, p.id project_id, p.service_address,
+       o.quote_id, o.accepted_at, q.total quoted_amount, q.scheduled_start, q.scheduled_end
+FROM orders o JOIN projects p ON p.id=o.project_id JOIN users u ON u.id=p.client_id
+JOIN quote_totals q ON q.id=o.quote_id
+WHERE o.accepted_at >= ? AND o.accepted_at < DATE_ADD(?, INTERVAL 1 MONTH)
+ORDER BY o.accepted_at, o.id;
+
+-- 4. Registered but Inactive Clients
+SELECT u.id client_id, u.first_name, u.last_name, u.email
+FROM users u WHERE u.role='client' AND NOT EXISTS (SELECT 1 FROM projects WHERE client_id=u.id)
+ORDER BY u.id;
+
+-- 5. Largest Flooring Project
+WITH completed AS (
+  SELECT o.id order_id, o.project_id, o.quote_id, o.completed_on, SUM(i.installed_area) total_area
+  FROM orders o JOIN materials m ON m.quote_id=o.quote_id JOIN installations i ON i.material_id=m.id
+  WHERE o.status='completed'
+  GROUP BY o.id, o.project_id, o.quote_id, o.completed_on
+)
+SELECT u.id client_id, u.first_name, u.last_name, c.order_id, c.project_id, c.completed_on,
+       c.total_area, COALESCE(b.amount,q.total) total_price
+FROM completed c JOIN projects p ON p.id=c.project_id JOIN users u ON u.id=p.client_id
+JOIN quote_totals q ON q.id=c.quote_id LEFT JOIN billing b ON b.order_id=c.order_id
+WHERE c.total_area=(SELECT MAX(total_area) FROM completed)
+ORDER BY c.order_id;
+
+-- 6. Most Popular Flooring Materials
+SELECT p.id product_id, p.name, COALESCE(SUM(used.installed_area),0) installed_area
+FROM products p LEFT JOIN (
+  SELECT m.product_id, i.installed_area FROM materials m
+  JOIN installations i ON i.material_id=m.id JOIN orders o ON o.quote_id=m.quote_id
+  WHERE o.status='completed'
+) used ON used.product_id=p.id
+GROUP BY p.id, p.name ORDER BY installed_area DESC, p.id;
+
+-- 7. Material Cost Analysis
+SELECT u.id client_id, u.first_name, u.last_name, p.id project_id, m.product_id,
+       JSON_VALUE(m.product_snapshot,'$.name') product, JSON_VALUE(m.product_snapshot,'$.unit') unit,
+       SUM(m.quantity) estimated, SUM(i.actual_quantity) actual,
+       ROUND(100 * (SUM(i.actual_quantity)-SUM(m.quantity)) / SUM(m.quantity),2) percentage_difference,
+       ROUND(SUM((i.actual_quantity-m.quantity)*m.unit_price),2) additional_cost
+FROM orders o JOIN projects p ON p.id=o.project_id JOIN users u ON u.id=p.client_id
+JOIN materials m ON m.quote_id=o.quote_id JOIN installations i ON i.material_id=m.id
+WHERE o.status='completed'
+GROUP BY u.id, u.first_name, u.last_name, p.id, m.product_id, product, unit
+HAVING SUM(i.actual_quantity) >= SUM(m.quantity)*1.10
+ORDER BY p.id, m.product_id;
+
+-- 8. Overdue Bills
+SELECT u.id client_id, u.first_name, u.last_name, b.id bill_id, b.created_at bill_date,
+       b.amount amount_due, TIMESTAMPDIFF(DAY,b.created_at,NOW(3)) days_outstanding
+FROM billing b JOIN users u ON u.id=b.client_id
+WHERE b.paid_at IS NULL AND b.created_at < NOW(3) - INTERVAL 7 DAY
+ORDER BY b.created_at, b.id;
+
+-- 9. Problem Customers
+SELECT u.id client_id, u.first_name, u.last_name, COUNT(*) overdue_bills
+FROM users u JOIN billing b ON b.client_id=u.id
+WHERE COALESCE(b.paid_at,NOW(3)) > b.created_at + INTERVAL 7 DAY
+GROUP BY u.id, u.first_name, u.last_name
+HAVING COUNT(*) >= 2 AND SUM(CASE WHEN b.paid_at <= b.created_at + INTERVAL 14 DAY THEN 1 ELSE 0 END)=0
+ORDER BY overdue_bills DESC, u.id;
+
+-- 10. Excellent Customers
+SELECT u.id client_id, u.first_name, u.last_name, COUNT(*) bills, SUM(b.amount) total_paid,
+       ROUND(AVG(TIMESTAMPDIFF(MICROSECOND,b.created_at,b.paid_at))/3600000000,2) average_hours
+FROM users u JOIN billing b ON b.client_id=u.id
+GROUP BY u.id, u.first_name, u.last_name
+HAVING COUNT(*)=COUNT(b.paid_at) AND MAX(TIMESTAMPDIFF(MICROSECOND,b.created_at,b.paid_at)) <= 86400000000
+ORDER BY average_hours, u.id;
