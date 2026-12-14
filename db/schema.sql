@@ -1,4 +1,3 @@
--- Run once in an empty database. All timestamps are UTC.
 SET time_zone = '+00:00';
 SET default_storage_engine = InnoDB;
 
