@@ -1,5 +1,6 @@
+import { check } from './errors.js'
 import { insert } from './db.js'
-import { T, object, text, choice, id, date, timestamp, nullable, decimal, list, amount, check } from './schema.js'
+import { T, object, text, choice, id, date, timestamp, nullable, decimal, list, amount } from './schema.js'
 
 const orderStatus = choice('in_progress','completed','canceled')
 const message = { version_id: id, note: text() }

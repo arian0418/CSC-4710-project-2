@@ -2,11 +2,11 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { build } from '../src/app.js'
-import { hashPassword } from '../src/auth.js'
-import { database, insert } from '../src/db.js'
+import { hashPassword } from '../src/passwords.js'
+import { createPool, insert } from '../src/db.js'
 
 assert.equal(process.env.DATABASE, 'flooring_test', 'Use a disposable DATABASE=flooring_test')
-const db = database()
+const db = createPool()
 await db.query('SELECT 1')
 const app = await build(db)
 after(() => app.close())

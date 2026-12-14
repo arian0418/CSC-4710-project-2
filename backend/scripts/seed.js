@@ -1,5 +1,5 @@
-import { database, transaction, insert } from '../src/db.js'
-import { hashPassword } from '../src/auth.js'
+import { createPool, runInTransaction, insert } from '../src/db.js'
+import { hashPassword } from '../src/passwords.js'
 
 const catalog = [
   ['Solid oak','Hardwood','Oak','Honey',7.5],
@@ -64,9 +64,9 @@ async function seed(db) {
 
 if (!process.env.DEMO_PASSWORD?.trim() || process.env.DEMO_PASSWORD.length < 12 || process.env.DEMO_PASSWORD.length > 128)
   throw Error('Set DEMO_PASSWORD (12–128 characters)')
-const pool = database()
+const pool = createPool()
 try {
-  await transaction(pool, seed)
+  await runInTransaction(pool, seed)
 } catch (error) {
   console.error(error.code)
   process.exitCode = 1

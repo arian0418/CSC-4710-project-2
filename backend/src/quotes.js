@@ -1,5 +1,6 @@
+import { check } from './errors.js'
 import { insert } from './db.js'
-import { T, object, text, choice, id, date, timestamp, nullable, decimal, list, amount, check } from './schema.js'
+import { T, object, text, choice, id, date, timestamp, nullable, decimal, list, amount } from './schema.js'
 import { product } from './catalog.js'
 
 const responseActions = choice('accept','counter','reject','cancel')

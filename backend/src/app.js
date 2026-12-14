@@ -1,3 +1,4 @@
+import { sendError } from './errors.js'
 import { dashboard } from './dashboard.js'
 import { projects } from './projects.js'
 import Fastify from 'fastify'
@@ -5,12 +6,12 @@ import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
 import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
-import { database } from './db.js'
+import { createPool } from './db.js'
 import { object, pathId, result, text } from './schema.js'
 import { authenticate, auth } from './auth.js'
 import { catalog } from './catalog.js'
 
-export async function build(db = database()) {
+export async function build(db = createPool()) {
   const app = Fastify({ ajv: { customOptions: {
     removeAdditional: false, multipleOfPrecision: 8, coerceTypes: false
   } } })
@@ -25,15 +26,7 @@ export async function build(db = database()) {
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }
   } })
   await app.register(swaggerUI, { routePrefix: '/docs' })
-  app.setErrorHandler((error, req, reply) => {
-    if (error.statusCode >= 400 && error.statusCode < 500)
-      return reply.code(error.statusCode).send({ message: error.message })
-    if (error.errno === 1062) return reply.code(409).send({ message: 'Already exists' })
-    if ([1264,1292,1452,4025].includes(error.errno))
-      return reply.code(400).send({ message: 'Invalid value or reference' })
-    console.error(req.id, error.code, error.stack?.split('\n').find(line => line.includes('/src/')))
-    return reply.code(500).send({ message: 'Internal error' })
-  })
+  app.setErrorHandler(sendError)
   function api(method, url, summary, options, handler) {
     const { role, body, querystring, response = result, config, bodyLimit } = options
     app.route({

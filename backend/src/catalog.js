@@ -1,5 +1,6 @@
+import { check } from './errors.js'
 import { insert } from './db.js'
-import { T, object, text, choice, amount, decimal, nullable, id, check } from './schema.js'
+import { T, object, text, choice, amount, decimal, nullable, id } from './schema.js'
 
 const fields = {
   name: text(120), category: text(80), brand: text(80), material: text(80), color: text(80),

@@ -1,15 +1,14 @@
+import { check } from './errors.js'
 import { randomBytes, createHash } from 'node:crypto'
-import { hash, verify, Algorithm } from '@node-rs/argon2'
+import { verify } from '@node-rs/argon2'
+import { hashPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from './passwords.js'
 import { insert } from './db.js'
-import { T, object, text, id, choice, nullable, check } from './schema.js'
+import { T, object, text, id, choice, nullable } from './schema.js'
 
 const digest = token => createHash('sha256').update(token).digest()
-export const hashPassword = password => hash(password, {
-  algorithm: Algorithm.Argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1
-})
 const credentials = {
   email: T.String({ format: 'email', maxLength: 254 }),
-  password: T.String({ minLength: 12, maxLength: 128, pattern: '\\S', format: 'password' })
+  password: T.String({ minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH, pattern: '\\S', format: 'password' })
 }
 const contact = { first_name: text(80), last_name: text(80), address: text(300),
   phone: T.String({ pattern: '^(?=(?:[^0-9]*[0-9]){7})[+0-9 ().-]{7,30}$' }) }

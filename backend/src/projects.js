@@ -1,5 +1,6 @@
-import { insert, transaction } from './db.js'
-import { object, T, id, pathId, amount, decimal, date, text, list, check, choice, nullable, timestamp } from './schema.js'
+import { check } from './errors.js'
+import { insert, runInTransaction } from './db.js'
+import { object, T, id, pathId, amount, decimal, date, text, list, choice, nullable, timestamp } from './schema.js'
 import { profile, profileFields } from './auth.js'
 import { quoteHistory, quotes } from './quotes.js'
 import { orderHistory, orders } from './orders.js'
@@ -47,13 +48,13 @@ export function projects({ api, db }) {
   api('POST', '/projects', 'Request flooring for one or more rooms', {
     role: 'client', description: 'Each room needs area in square feet OR length_ft and width_ft. Dates use YYYY-MM-DD.',
     body: object({ ...project, rooms: list(roomInput) })
-  }, req => transaction(db, conn => create(conn, req)))
+  }, req => runInTransaction(db, conn => create(conn, req)))
 
   api('GET', '/projects', 'List visible projects, newest first', { response: T.Array(object(summary)) },
     async ({ user }) => db.query(overview + " WHERE ?='contractor' OR p.client_id=? ORDER BY p.id DESC", [user.role, user.id]))
 
   function scoped(handler, lock = false) {
-    return req => transaction(db, async conn => {
+    return req => runInTransaction(db, async conn => {
       const [row] = await conn.query(`SELECT * FROM projects WHERE id=? ${lock ? 'FOR UPDATE' : ''}`, [req.params.id])
       check(row && (req.user.role === 'contractor' || row.client_id === req.user.id), 'Unknown project', 404)
       return handler(conn, row, req)
