@@ -15,7 +15,7 @@ import {
   timestamp
 } from './schema.js'
 import { profile, getProfile } from './auth.js'
-import { quoteHistory, quoteRoutes } from './quotes.js'
+import { quoteHistoryFields, getQuoteHistory, quoteRoutes } from './quotes.js'
 import { orderHistory, orderRoutes } from './orders.js'
 
 import { getActiveProduct } from './catalog.js'
@@ -94,7 +94,7 @@ const projectDetails = {
     client: profile,
     rooms: T.Array(roomOutput),
     photos: T.Array(object({ id, mime: text() })),
-    ...quoteHistory.schema,
+    ...quoteHistoryFields,
     ...orderHistory.schema
   }),
   handler: getProjectDetails
@@ -152,7 +152,7 @@ async function getProjectDetails(db, { project }) {
     client: await getProfile(db, client_id),
     rooms: await db.query(SELECT_ROOMS, [id]),
     photos: await db.query(SELECT_PHOTOS, [id]),
-    ...(await quoteHistory.read(db, id)),
+    ...(await getQuoteHistory(db, id)),
     ...(await orderHistory.read(db, id))
   }
 }
