@@ -1,4 +1,4 @@
-# CSC-4710 Project 2 — Flooring Sales & Installation Management
+# CSC-4710 Project 2 - Flooring Sales & Installation Management
 
 A database-driven web application for a flooring sales and installation business operated by **Anna Johnson**. Clients can request projects involving multiple rooms and flooring products; Anna can manage the catalog, prepare and negotiate quotes, track installation orders, issue and revise bills, and review business reports.
 
@@ -127,7 +127,7 @@ ADMIN_PASSWORD=CHOOSE_A_STRONG_ADMIN_PASSWORD
 DEMO_PASSWORD=CHOOSE_A_STRONG_DEMO_PASSWORD
 ```
 
-Replace the illustrative values with your own. Passwords for the admin/seed scripts must be **12–128 characters**. Never commit `.env`, credentials, session tokens, or real payment details. The code uses simulated card tokens (`tok_visa` and `tok_mastercard`), not actual card numbers.
+Replace the illustrative values with your own. Passwords for the admin/seed scripts must be **12-128 characters**. Never commit `.env`, credentials, session tokens, or real payment details. The code uses simulated card tokens (`tok_visa` and `tok_mastercard`), not actual card numbers.
 
 ### 4. Install dependencies and start the backend
 
@@ -228,7 +228,7 @@ The assignment requires:
 
 The project is divided into frontend and backend responsibilities.
 
-### Arian Azad — Frontend developer
+### Arian Azad - Frontend developer
 
 - Design and implement the complete client and contractor website in `frontend/`.
 - Build registration, login, catalog browsing and management, multi-room project requests, and photo uploads.
@@ -237,7 +237,7 @@ The project is divided into frontend and backend responsibilities.
 - Connect the frontend to Timo's backend API, handle authentication, validation, loading states, and errors, and test the integrated website.
 - Prepare the frontend portion of the demonstration.
 
-### Timo — Backend developer
+### Timo - Backend developer
 
 - Develop and maintain the backend API and database integration.
 - Implement server-side authentication, authorization, validation, and business workflows.
@@ -255,4 +255,4 @@ Remote hosting, a separate user's manual, and a developer's manual are specified
 
 ---
 
-*CSC-4710 — Wayne State University · Project 2*
+*CSC-4710 - Wayne State University · Project 2*
