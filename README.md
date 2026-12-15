@@ -4,7 +4,7 @@ A database-driven web application for a flooring sales and installation business
 
 **Course:** CSC-4710 · **Repository:** [arian0418/CSC-4710-project-2](https://github.com/arian0418/CSC-4710-project-2)
 
-> **Development status:** Timo is responsible for the backend and database; Arian Azad is responsible for the complete frontend and API integration. The repository currently contains the database schema, Fastify API, dashboard SQL statements, seed scripts, and backend tests. The `frontend/` folder is still a placeholder; the required web interface has not yet been added. Descriptions below distinguish the intended full project from the implementation currently checked in.
+> **Development status:** Arian's frontend implementation is now present in `frontend/`, alongside Timo's existing backend and database. API contracts have been reviewed; automated execution and live database/browser verification remain pending.
 
 ## Project requirements
 
@@ -18,7 +18,7 @@ A database-driven web application for a flooring sales and installation business
 6. **Billing and payment:** Anna issues a bill, revises it when appropriate, and responds to disputes. Clients can dispute or pay the bill. Previous bill versions and discussion history remain stored.
 7. **Anna's dashboard:** Ten reports must be viewable through the website, not only through a database tool.
 
-The complete graphical website and end-to-end demonstration remain part of the project requirements.
+The graphical website is implemented; end-to-end verification and the demonstration remain outstanding.
 
 ## Technology
 
@@ -29,7 +29,7 @@ The complete graphical website and end-to-end demonstration remain part of the p
 | Authentication | Argon2 password hashing, bearer sessions |
 | API documentation | OpenAPI / Swagger UI |
 | Validation | TypeBox schemas |
-| Frontend | Not yet implemented in this repository |
+| Frontend | HTML, CSS, JavaScript ES modules, Node.js static server |
 | Tests | Node.js test runner; shell script starts a temporary MariaDB instance |
 
 The backend defaults to `http://127.0.0.1:5050`. Swagger UI is available at `http://127.0.0.1:5050/docs`. CORS currently defaults to `http://localhost:5173` for the planned frontend.
@@ -64,7 +64,14 @@ CSC-4710-project-2/
 │   ├── setup.sql          # Database creation and schema loading
 │   └── design.md          # Mermaid ER diagram and design assumptions
 ├── frontend/
-│   └── .gitkeep           # Placeholder for website implementation
+│   ├── index.html         # Website entry point
+│   ├── style.css          # Responsive styling
+│   ├── app.js             # Client and contractor workflows
+│   ├── api.js             # API integration
+│   ├── server.js          # Local website server
+│   ├── package.json       # Startup and test scripts
+│   ├── api.test.js        # Helper regression tests
+│   └── README.md          # Frontend instructions
 ├── sql.txt                # Numbered dashboard SQL queries
 ├── .gitignore
 └── README.md
@@ -161,9 +168,16 @@ npm run seed
 
 ## Using the application
 
-**Current state:** The Fastify API and Swagger UI can be used for backend development and testing, but they do not replace the assignment's required website. The `frontend/` folder must be implemented and connected before the project can be demonstrated as a complete web application.
+**Current state:** Start Timo's backend first, then open a separate PowerShell terminal at the repository root and run:
 
-Once the frontend is added, its client-side functions should support account registration/login, catalog browsing, project requests, room entry, photo upload, quote review and negotiation, orders, billing, payment, and quote/bill history. Anna's contractor view should support product management, quote preparation, order completion, bill management, and the ten dashboard reports.
+```powershell
+cd frontend
+npm start
+```
+
+Open **http://localhost:5173**. No frontend dependencies are required.
+
+The frontend provides interfaces for account registration/login, catalog browsing, project requests, room entry, photo upload, quote review and negotiation, orders, billing, payment, and quote/bill history. Anna's contractor view provides interfaces for product management, quote preparation, order completion, bill management, and the ten dashboard reports.
 
 API authentication uses a bearer token from `POST /login`:
 
@@ -190,7 +204,7 @@ The ten statements in **`sql.txt`** are labeled in the order required by the ass
 | 9 | Problem Customers | `GET /dashboard/problem-customers` |
 | 10 | Excellent Customers | `GET /dashboard/excellent-customers` |
 
-The monthly sales query requires a `YYYY-MM` month parameter. These routes require an authenticated contractor session. Their corresponding website dashboard controls remain to be built.
+The monthly sales query requires a `YYYY-MM` month parameter. These routes require an authenticated contractor session. The website dashboard provides controls for all ten reports; live results still require verification.
 
 ## Database design
 
@@ -212,6 +226,10 @@ The test script uses `sh`, `mariadb-install-db`, and `mariadbd` to start a tempo
 
 For project grading, the dashboard demonstration must be completed **through the website**: show a meaningful query result, explain it, change relevant data using the website, rerun the same report, and explain the changed result. Both the before and after results must contain meaningful data.
 
+### Frontend verification
+
+From `frontend/`, run `npm test` for the ten helper regression tests. API route and payload definitions were reviewed against the existing backend. Automated execution, browser workflows, database persistence, and before/after report results have not been verified in the current environment because repository cloning was blocked by network access. Follow `frontend/README.md` for the integration checklist. No passing end-to-end result is claimed.
+
 ## Submission checklist
 
 The assignment requires:
@@ -222,7 +240,7 @@ The assignment requires:
 - **ZIP archive:** all project source code, `sql.txt`, database setup scripts, and this README.
 - **README details:** software, database settings, installation, initialization, startup, website URL, test accounts, partner contributions, and hours worked together.
 
-**For the final submission:** Add the finished frontend's install/start instructions and actual website URL; confirm tested demo account credentials; and update the assigned responsibilities with actual completed contributions and record collaboration hours.
+**For the final submission:** Confirm the frontend startup and website URL on the demonstration machine; confirm tested demo account credentials; and update the assigned responsibilities with actual completed contributions and record collaboration hours.
 
 ## Team contributions
 
