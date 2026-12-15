@@ -4,7 +4,7 @@ A database-driven web application for a flooring sales and installation business
 
 **Course:** CSC-4710 · **Repository:** [arian0418/CSC-4710-project-2](https://github.com/arian0418/CSC-4710-project-2)
 
-> **Development status:** The repository currently contains the database schema, Fastify API, dashboard SQL statements, seed scripts, and backend tests. The `frontend/` folder is still a placeholder; the required web interface has not yet been added. Descriptions below distinguish the intended full project from the implementation currently checked in.
+> **Development status:** Timo is responsible for the backend and database; Arian Azad is responsible for the complete frontend and API integration. The repository currently contains the database schema, Fastify API, dashboard SQL statements, seed scripts, and backend tests. The `frontend/` folder is still a placeholder; the required web interface has not yet been added. Descriptions below distinguish the intended full project from the implementation currently checked in.
 
 ## Project requirements
 
@@ -222,14 +222,30 @@ The assignment requires:
 - **ZIP archive:** all project source code, `sql.txt`, database setup scripts, and this README.
 - **README details:** software, database settings, installation, initialization, startup, website URL, test accounts, partner contributions, and hours worked together.
 
-**For the final submission:** Add the finished frontend's install/start instructions and actual website URL; confirm tested demo account credentials; and replace the placeholders below with accurate contribution and collaboration-hour details.
+**For the final submission:** Add the finished frontend's install/start instructions and actual website URL; confirm tested demo account credentials; and update the assigned responsibilities with actual completed contributions and record collaboration hours.
 
 ## Team contributions
 
-| Contributor | Responsibility | Status |
-| --- | --- | --- |
-| Arian Azad (`arian0418`) | Project repository and coordination; specific implementation contributions to be documented | To be updated |
-| Timo | Specific implementation contributions to be documented | To be updated |
+The project is divided into frontend and backend responsibilities.
+
+### Arian Azad — Frontend developer
+
+- Design and implement the complete client and contractor website in `frontend/`.
+- Build registration, login, catalog browsing and management, multi-room project requests, and photo uploads.
+- Build interfaces for quote creation, negotiation, acceptance and rejection, installation orders, project completion, billing, disputes, simulated payments, and historical records.
+- Implement Anna Johnson's dashboard interface for all ten required SQL reports, including the month/year filter.
+- Connect the frontend to Timo's backend API, handle authentication, validation, loading states, and errors, and test the integrated website.
+- Prepare the frontend portion of the demonstration.
+
+### Timo — Backend developer
+
+- Develop and maintain the backend API and database integration.
+- Implement server-side authentication, authorization, validation, and business workflows.
+- Maintain the relational database schema, database setup scripts, and dashboard SQL queries.
+- Provide API documentation and support backend testing and frontend integration.
+- Prepare the backend-related portion of the website demonstration.
+
+Both partners will collaborate on integration, end-to-end testing, and the required submission materials. These are assigned responsibilities, not a claim that all work is already completed.
 
 **Approximate hours spent working together:** To be recorded before submission.
 
