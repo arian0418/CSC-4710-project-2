@@ -4,7 +4,7 @@ A database-driven web application for a flooring sales and installation business
 
 **Course:** CSC-4710 · **Repository:** [arian0418/CSC-4710-project-2](https://github.com/arian0418/CSC-4710-project-2)
 
-> **Development status:** Arian's frontend implementation is now present in `frontend/`, alongside Timo's existing backend and database. API contracts have been reviewed; automated execution and live database/browser verification remain pending.
+> **Development status:** Arian's frontend implementation is now present in `frontend/`, alongside Timo's existing backend and database. API contracts have been reviewed; all 10 frontend helper tests passed; live database/browser verification remains pending.
 
 ## Project requirements
 
@@ -228,7 +228,7 @@ For project grading, the dashboard demonstration must be completed **through the
 
 ### Frontend verification
 
-From `frontend/`, run `npm test` for the ten helper regression tests. API route and payload definitions were reviewed against the existing backend. Automated execution, browser workflows, database persistence, and before/after report results have not been verified in the current environment because repository cloning was blocked by network access. Follow `frontend/README.md` for the integration checklist. No passing end-to-end result is claimed.
+From `frontend/`, run `npm test` for the ten helper regression tests. API route and payload definitions were reviewed against the existing backend. The uploaded repository ZIP was tested using Node.js 22.16.0: all 10 frontend helper tests passed, app.js and server.js passed syntax checks, and the frontend HTTP server returned 200. Browser navigation was blocked by the environment (ERR_BLOCKED_BY_ADMINISTRATOR). Full backend/database testing was blocked by missing MariaDB, unavailable cached Fastify dependencies, and the environment's Node version being below the backend's Node 24 requirement. Database persistence and before/after report results remain unverified. Follow `frontend/README.md` for the integration checklist. No passing end-to-end result is claimed.
 
 ## Submission checklist
 
