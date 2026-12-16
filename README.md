@@ -271,7 +271,7 @@ The assignment requires:
 - **ZIP archive:** all project source code, `sql.txt`, database setup scripts, and this README.
 - **README details:** software, database settings, installation, initialization, startup, website URL, test accounts, partner contributions, and hours worked together.
 
-**For the final submission:** Add the final PDF and video URL, confirm collaboration hours, and package the source code and setup files into a ZIP.
+**For the final submission:** Add the final PDF and video URL, and package the source code and setup files into a ZIP.
 
 ## Team contributions
 
@@ -296,7 +296,7 @@ The project is divided into frontend and backend responsibilities.
 
 Both partners collaborated on frontend/backend integration and project preparation.
 
-**Approximate hours spent working together:** Pending confirmation by both partners.
+**Approximate hours spent working together:** 20 hours (estimated).
 
 ## Project scope
 
