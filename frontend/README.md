@@ -6,12 +6,12 @@ In a separate PowerShell terminal from the repository root:
 
 ```powershell
 cd frontend
-npm start
+npm.cmd start
 ```
 
 Open http://localhost:5173 (not 127.0.0.1:5173, because the backend's default CORS origin is localhost). No frontend dependencies are required.
 
-Run helper tests with `npm test` from frontend. Use the contractor and seeded client credentials configured by the backend. All payments are simulated.
+Run helper tests with `npm.cmd test` on Windows (or `npm test` on other platforms) from frontend. Use the contractor and seeded client credentials configured by the backend. All payments are simulated.
 
 ## Integration verification checklist
 
@@ -24,4 +24,4 @@ Run helper tests with `npm test` from frontend. Use the contractor and seeded cl
 - Run all ten reports, select month for sales, and verify meaningful before/after results using website changes.
 - Check invalid inputs, expired session, server unavailable, mobile layout and keyboard navigation.
 
-Backend files and database scripts are owned by Timo and were not modified by this frontend implementation. The root README's earlier development status needs updating before submission.
+Backend files and database scripts are owned by Timo and were not modified by this frontend implementation. See the root README for database setup, test accounts, and submission requirements.
