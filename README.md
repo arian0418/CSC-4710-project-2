@@ -4,7 +4,7 @@ A database-driven web application for a flooring sales and installation business
 
 **Course:** CSC-4710 · **Repository:** [arian0418/CSC-4710-project-2](https://github.com/arian0418/CSC-4710-project-2)
 
-> **Development status:** Arian's frontend implementation is now present in `frontend/`, alongside Timo's existing backend and database. API contracts have been reviewed; all 10 frontend helper tests passed; live database/browser verification remains pending.
+> **Development status:** The frontend, backend, database schema and ten dashboard reports are implemented. The frontend demonstration was performed locally; independent full-system verification is not claimed.
 
 ## Project requirements
 
@@ -18,7 +18,7 @@ A database-driven web application for a flooring sales and installation business
 6. **Billing and payment:** Anna issues a bill, revises it when appropriate, and responds to disputes. Clients can dispute or pay the bill. Previous bill versions and discussion history remain stored.
 7. **Anna's dashboard:** Ten reports must be viewable through the website, not only through a database tool.
 
-The graphical website is implemented; end-to-end verification and the demonstration remain outstanding.
+The graphical website is implemented.
 
 ## Technology
 
@@ -32,7 +32,7 @@ The graphical website is implemented; end-to-end verification and the demonstrat
 | Frontend | HTML, CSS, JavaScript ES modules, Node.js static server |
 | Tests | Node.js test runner; shell script starts a temporary MariaDB instance |
 
-The backend defaults to `http://127.0.0.1:5050`. Swagger UI is available at `http://127.0.0.1:5050/docs`. CORS currently defaults to `http://localhost:5173` for the planned frontend.
+The backend defaults to `http://127.0.0.1:5050`. Swagger UI is available at `http://127.0.0.1:5050/docs`. CORS currently defaults to `http://localhost:5173` for the frontend.
 
 ## Repository structure
 
@@ -166,6 +166,37 @@ npm run seed
 
 **Run these scripts on a fresh development database.** They insert records and are not intended as repeatable database resets. The admin login uses the configured `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Seeded client passwords use `DEMO_PASSWORD`; check `backend/scripts/fixtures.js` for the generated sample names.
 
+### Windows PowerShell setup notes
+
+If port 3306 is occupied, configure MariaDB on port 3307 and set `DB_PORT=3307` in the local backend .env file. Connect using the matching port, for example:
+
+```powershell
+& "C:\Program Files\MariaDB 12.3\bin\mariadb.exe" -h 127.0.0.1 -P 3307 -u root -p
+```
+
+From the repository root, initialize a fresh database in the MariaDB client:
+
+```sql
+CREATE DATABASE csc4710;
+USE csc4710;
+SOURCE db/schema.sql;
+```
+
+If PowerShell blocks npm.ps1, use npm.cmd instead. From backend, run npm.cmd install, npm.cmd run admin, npm.cmd run seed, and npm.cmd start in that order. In a separate terminal from frontend, run npm.cmd start.
+
+### Test accounts
+
+Set local-only ADMIN_PASSWORD and DEMO_PASSWORD values (at least 12 characters) before running the admin and seed scripts.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Contractor Anna | anna@example.org | Local ADMIN_PASSWORD |
+| Seeded client Jo | jo@example.org | Local DEMO_PASSWORD |
+| Seeded client Lee | lee@example.org | Local DEMO_PASSWORD |
+| Seeded client Sam | sam@example.org | Local DEMO_PASSWORD |
+
+New client accounts can also be registered through the website. All payment operations are simulated.
+
 ## Using the application
 
 **Current state:** Start Timo's backend first, then open a separate PowerShell terminal at the repository root and run:
@@ -204,7 +235,7 @@ The ten statements in **`sql.txt`** are labeled in the order required by the ass
 | 9 | Problem Customers | `GET /dashboard/problem-customers` |
 | 10 | Excellent Customers | `GET /dashboard/excellent-customers` |
 
-The monthly sales query requires a `YYYY-MM` month parameter. These routes require an authenticated contractor session. The website dashboard provides controls for all ten reports; live results still require verification.
+The monthly sales query requires a `YYYY-MM` month parameter. These routes require an authenticated contractor session. The website dashboard provides controls for all ten reports.
 
 ## Database design
 
@@ -228,7 +259,7 @@ For project grading, the dashboard demonstration must be completed **through the
 
 ### Frontend verification
 
-From `frontend/`, run `npm test` for the ten helper regression tests. API route and payload definitions were reviewed against the existing backend. The uploaded repository ZIP was tested using Node.js 22.16.0: all 10 frontend helper tests passed, app.js and server.js passed syntax checks, and the frontend HTTP server returned 200. Browser navigation was blocked by the environment (ERR_BLOCKED_BY_ADMINISTRATOR). Full backend/database testing was blocked by missing MariaDB, unavailable cached Fastify dependencies, and the environment's Node version being below the backend's Node 24 requirement. Database persistence and before/after report results remain unverified. Follow `frontend/README.md` for the integration checklist. No passing end-to-end result is claimed.
+From `frontend/`, run `npm test` for the ten helper regression tests. API route and payload definitions were reviewed against the existing backend. The uploaded repository ZIP was tested using Node.js 22.16.0: all 10 frontend helper tests passed, app.js and server.js passed syntax checks, and the frontend HTTP server returned 200. Browser navigation was blocked by the environment (ERR_BLOCKED_BY_ADMINISTRATOR). Full backend/database testing was blocked by missing MariaDB, unavailable cached Fastify dependencies, and the environment's Node version being below the backend's Node 24 requirement. That earlier automated environment did not verify database persistence or before/after report results; the frontend was subsequently demonstrated on a local Windows installation. Follow `frontend/README.md` for the integration checklist. No independently verified passing end-to-end test result is claimed.
 
 ## Submission checklist
 
@@ -240,7 +271,7 @@ The assignment requires:
 - **ZIP archive:** all project source code, `sql.txt`, database setup scripts, and this README.
 - **README details:** software, database settings, installation, initialization, startup, website URL, test accounts, partner contributions, and hours worked together.
 
-**For the final submission:** Confirm the frontend startup and website URL on the demonstration machine; confirm tested demo account credentials; and update the assigned responsibilities with actual completed contributions and record collaboration hours.
+**For the final submission:** Add the final PDF and video URL, confirm collaboration hours, and package the source code and setup files into a ZIP.
 
 ## Team contributions
 
@@ -248,24 +279,24 @@ The project is divided into frontend and backend responsibilities.
 
 ### Arian Azad - Frontend developer
 
-- Design and implement the complete client and contractor website in `frontend/`.
-- Build registration, login, catalog browsing and management, multi-room project requests, and photo uploads.
-- Build interfaces for quote creation, negotiation, acceptance and rejection, installation orders, project completion, billing, disputes, simulated payments, and historical records.
-- Implement Anna Johnson's dashboard interface for all ten required SQL reports, including the month/year filter.
-- Connect the frontend to Timo's backend API, handle authentication, validation, loading states, and errors, and test the integrated website.
-- Prepare the frontend portion of the demonstration.
+- Designed and implemented the complete client and contractor website in `frontend/`.
+- Built registration, login, catalog browsing and management, multi-room project requests, and photo uploads.
+- Built interfaces for quote creation, negotiation, acceptance and rejection, installation orders, project completion, billing, disputes, simulated payments, and historical records.
+- Implemented Anna Johnson's dashboard interface for all ten required SQL reports, including the month/year filter.
+- Connected the frontend to Timo's backend API, handle authentication, validation, loading states, and errors, and test the integrated website.
+- Prepared the frontend portion of the demonstration.
 
 ### Timo - Backend developer
 
-- Develop and maintain the backend API and database integration.
-- Implement server-side authentication, authorization, validation, and business workflows.
-- Maintain the relational database schema, database setup scripts, and dashboard SQL queries.
-- Provide API documentation and support backend testing and frontend integration.
-- Prepare the backend-related portion of the website demonstration.
+- Developed and maintained the backend API and database integration.
+- Implemented server-side authentication, authorization, validation, and business workflows.
+- Maintained the relational database schema, database setup scripts, and dashboard SQL queries.
+- Provided API documentation and support backend testing and frontend integration.
+- Responsible for the backend-related portion of the website demonstration.
 
-Both partners will collaborate on integration, end-to-end testing, and the required submission materials. These are assigned responsibilities, not a claim that all work is already completed.
+Both partners collaborated on frontend/backend integration and project preparation.
 
-**Approximate hours spent working together:** To be recorded before submission.
+**Approximate hours spent working together:** Pending confirmation by both partners.
 
 ## Project scope
 
