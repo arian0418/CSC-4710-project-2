@@ -1,1 +1,49 @@
-import http from 'node:http';import {readFile} from 'node:fs/promises';import {fileURLToPath} from 'node:url';const files={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/app.js':'app.js','/api.js':'api.js'};const mime={html:'text/html',css:'text/css',js:'text/javascript'};http.createServer(async(req,res)=>{const name=files[new URL(req.url,'http://localhost').pathname];if(!name){res.writeHead(404).end('Not found');return}try{const data=await readFile(fileURLToPath(new URL(name,import.meta.url)));res.writeHead(200,{'Content-Type':mime[name.split('.').pop()]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(data)}catch{res.writeHead(500).end('Unable to read file')}}).listen(5173,'localhost',()=>console.log('Website: http://localhost:5173'));
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+
+const HOST = 'localhost';
+const PORT = 5173;
+const ORIGIN = `http://${HOST}:${PORT}`;
+const files = {
+  '/': 'index.html',
+  '/index.html': 'index.html',
+  '/style.css': 'style.css',
+  '/app.js': 'app.js',
+  '/api.js': 'api.js',
+  '/markup.js': 'markup.js',
+  '/project-detail.js': 'project-detail.js',
+};
+const contentTypes = {
+  html: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+};
+
+http.createServer(serveFile).listen(PORT, HOST, () => {
+  console.log(`Website: ${ORIGIN}`);
+});
+
+async function serveFile(request, response) {
+  const { pathname } = new URL(request.url, ORIGIN);
+  if (!Object.hasOwn(files, pathname)) {
+    response.writeHead(404).end('Not found');
+    return;
+  }
+
+  const name = files[pathname];
+  try {
+    const data = await readFile(new URL(name, import.meta.url));
+    response.writeHead(200, assetHeaders(name)).end(data);
+  } catch {
+    response.writeHead(500).end('Unable to read file');
+  }
+}
+
+function assetHeaders(name) {
+  const extension = name.split('.').pop();
+  return {
+    'Content-Type': `${contentTypes[extension]}; charset=utf-8`,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+}

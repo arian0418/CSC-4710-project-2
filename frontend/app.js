@@ -1,68 +1,885 @@
-import {request,reports,reportPath,escapeHTML as e,optional,estimate} from './api.js';
-const app=document.querySelector('#app'),nav=document.querySelector('#nav'),notice=document.querySelector('#notice');
-let token=sessionStorage.getItem('flooring-token'),user=null,products=[],page='projects',selected=null,report=reports[0][0],month=new Date().toISOString().slice(0,7),busy=false;
-const api=(path,method='GET',body)=>request(path,{method,body,token});
-const money=v=>Number(v).toLocaleString('en-US',{style:'currency',currency:'USD'});
-const pretty=v=>String(v??'').replaceAll('_',' ');
-const button=(label,action,cls='')=>'<button type="button" class="'+cls+'" data-action="'+action+'">'+e(label)+'</button>';
-const field=(label,name,type='text',value='',extra='required')=>'<label>'+e(label)+'<input name="'+name+'" type="'+type+'" value="'+e(value??'')+'" '+extra+'></label>';
-const number=(label,name,value='',min=0,step='.01')=>field(label,name,'number',value,'required min="'+min+'" step="'+step+'"');
-const note=(label,name='note',value='',required=false)=>'<label>'+e(label)+'<textarea name="'+name+'" '+(required?'required':'')+'>'+e(value)+'</textarea></label>';
-const select=(label,name,items,value='')=>'<label>'+e(label)+'<select name="'+name+'" required>'+items.map(([id,title])=>'<option value="'+e(id)+'" '+(String(id)===String(value)?'selected':'')+'>'+e(title)+'</option>').join('')+'</select></label>';
-const productSelect=(name,value)=>select('Flooring product',name,[['','Select an active product'],...products.filter(p=>p.active).map(p=>[p.id,p.name+' - '+money(p.unit_price)+' / '+p.unit])],value??'');
-const form=(id,body,label)=>'<form id="'+id+'" class="card">'+body+'<button type="submit">'+e(label)+'</button></form>';
-const section=(title,body)=>'<section class="card"><h2>'+e(title)+'</h2>'+body+'</section>';
-const table=(rows,cols)=>!rows.length?'<p class="muted">No records found.</p>':'<div class="table"><table><thead><tr>'+cols.map(c=>'<th scope="col">'+e(c[1])+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+e(c[2]?c[2](r[c[0]],r):r[c[0]]??'-')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-const allTable=rows=>table(rows,rows.length?Object.keys(rows[0]).map(k=>[k,pretty(k)]):[]);
-const val=(f,k)=>String(new FormData(f).get(k)??'').trim();
-const num=(f,k)=>Number(val(f,k));
-const opt=(o,f,...keys)=>{for(const k of keys)optional(o,k,val(f,k));return o};
-const contractor=()=>user?.role==='contractor';
-const flash=(msg,error=false)=>{notice.textContent=msg;notice.className=error?'error':''};
-function clearSession(){token=null;user=null;products=[];selected=null;sessionStorage.removeItem('flooring-token')}
-function navigation(){nav.innerHTML=user?button('Projects','projects','secondary')+button('Catalog','catalog','secondary')+(contractor()?button('Reports','reports','secondary'):button('New request','new','secondary'))+button('Sign out','logout','secondary'):''}
-function auth(){navigation();app.innerHTML='<div class="hero"><h1>Flooring made simple</h1><p>Plan your rooms, request a quote and manage your installation from start to finish.</p></div><div class="grid">'+form('login','<h2>Sign in</h2>'+field('Email','email','email')+field('Password','password','password'),'Sign in')+form('register','<h2>Create client account</h2>'+field('First name','first_name')+field('Last name','last_name')+field('Address','address')+field('Phone','phone','tel')+field('Email','email','email')+field('Password (12 or more characters)','password','password','','required minlength="12" maxlength="128"')+select('Simulated payment card','card_token',[['tok_visa','Test Visa'],['tok_mastercard','Test Mastercard']])+'<p class="muted">Do not enter real card information.</p>','Register')+'</div>'}
-async function render(){navigation();if(!user){auth();return}app.innerHTML='<p>Loading...</p>';if(page==='projects'){const rows=await api('/projects');app.innerHTML='<h1>'+ (contractor()?'Manage flooring projects':'My flooring projects')+'</h1><p>Signed in as '+e(user.first_name+' '+user.last_name)+'</p>'+(contractor()?'':button('Create request','new'))+'<div class="grid">'+rows.map(p=>section('Project #'+p.id+' - '+p.service_address,'<p>'+e(p.first_name+' '+p.last_name)+'</p><p class="tag">'+e(pretty(p.status))+'</p><p>'+e(p.total_area)+' sq. ft. | Budget '+money(p.budget)+'</p><p>Order: '+e(pretty(p.order_status||'Not created'))+' | Bill: '+e(pretty(p.bill_status||'Not issued'))+'</p>'+button('View project','detail:'+p.id))).join('')+'</div>'+(!rows.length?'<p>No projects yet.</p>':'');}
-else if(page==='catalog'){products=await api('/products');app.innerHTML='<h1>Flooring catalog</h1>'+(contractor()?button('Add product','product:new'):'')+'<div class="grid">'+products.map(p=>section(p.name,'<p>'+e(p.category+' | '+p.brand)+'</p><p>'+e(p.material+' | '+p.color)+'</p><h3>'+money(p.unit_price)+' / '+e(p.unit)+'</h3><p>'+e(p.dimensions||'')+' '+e(p.coverage? p.coverage+' sq. ft. coverage':'')+'</p><p>'+e(p.description||'')+'</p><p>'+ (p.active?'Available':'Retired')+'</p>'+(contractor()?button('Edit product','product:'+p.id):''))).join('')+'</div><div id="editor"></div>';}
-else if(page==='new'){products=await api('/products');app.innerHTML='<h1>New flooring request</h1>'+(!products.some(p=>p.active)?'<p>No active products are available. Contact Anna.</p>':form('project','<div class="fields">'+field('Service address','service_address','text',user.address)+field('Preferred start','preferred_start','date')+field('Preferred end','preferred_end','date','','')+number('Budget ($)','budget')+'</div>'+note('Project notes','notes')+'<div id="rooms"></div>'+button('Add room','add-room','secondary')+'<p id="area-total"></p><label>Optional photos (up to 5, JPEG/PNG, 2 MiB each)<input type="file" name="photos" accept="image/jpeg,image/png" multiple></label>','Submit request'));if(products.some(p=>p.active))addRoom();}
-else if(page==='detail'){const p=await api('/projects/'+selected);products=await api('/products');showDetail(p);}
-else if(page==='reports'){showReports();}}
-function addRoom(){const rooms=document.querySelector('#rooms');if(rooms.children.length>=100)return;const box=document.createElement('fieldset');box.className='room';box.innerHTML='<legend>Room / area</legend><div class="fields">'+field('Room name','name')+productSelect('product_id')+select('Measurement','mode',[['area','Total square feet'],['dimensions','Length and width']])+number('Square feet','area','',.01)+number('Length (ft)','length_ft','',.01)+number('Width (ft)','width_ft','',.01)+field('Current flooring','current_floor','text','','')+field('Installation pattern','pattern','text','','')+'<label>Remove existing floor<input name="removal" type="checkbox"></label></div>'+button('Remove room','remove-room','secondary');rooms.append(box);syncRoom(box)}
-function syncRoom(box){const area=box.querySelector('[name=mode]').value==='area';for(const name of ['area','length_ft','width_ft']){const input=box.querySelector('[name='+name+']');input.disabled=(name==='area')!==area;input.closest('label').hidden=input.disabled;input.closest('label').style.display=input.disabled?'none':''}let total=0;for(const r of document.querySelectorAll('.room')){const get=k=>Number(r.querySelector('[name='+k+']').value);total+=r.querySelector('[name=mode]').value==='area'?get('area'):get('length_ft')*get('width_ft')}document.querySelector('#area-total').textContent='Total requested area: '+total.toFixed(2)+' sq. ft.'}
-function editProduct(id){const p=products.find(x=>x.id===Number(id))||{};document.querySelector('#editor').innerHTML=form('product','<h2>'+ (p.id?'Edit product':'Add product')+'</h2><input type="hidden" name="id" value="'+e(p.id||'')+'"><div class="fields">'+['name','category','brand','material','color'].map(k=>field(pretty(k),k,'text',p[k])).join('')+number('Unit price ($)','unit_price',p.unit_price,.01)+select('Pricing unit','unit',[['sqft','Square foot'],['box','Box'],['piece','Piece']],p.unit)+field('Dimensions','dimensions','text',p.dimensions,'')+field('Coverage (sq. ft. per unit)','coverage','number',p.coverage,'min="0.0001" step="0.0001"')+select('Availability','active',[['true','Active'],['false','Retired']],String(p.active??true))+'</div>'+note('Description','description',p.description),'Save product');document.querySelector('#editor').scrollIntoView()}
+import {
+  request,
+  reports,
+  reportPath,
+  escapeHTML,
+  optional,
+  estimate,
+} from './api.js';
+import {
+  formatMoney,
+  formatStatus,
+  renderProductSelect,
+  renderButton,
+  renderInput,
+  renderNumber,
+  renderTextarea,
+  renderSelect,
+  renderForm,
+  renderSection,
+  renderTable,
+  renderReportTable,
+} from './markup.js';
+import { MAX_PHOTOS, renderProjectDetail } from './project-detail.js';
+
+const app = document.querySelector('#app');
+const nav = document.querySelector('#nav');
+const notice = document.querySelector('#notice');
+
+const PAYMENT_CARDS = [
+  ['tok_visa', 'Test Visa'],
+  ['tok_mastercard', 'Test Mastercard'],
+];
+const MEASUREMENT_OPTIONS = [
+  ['area', 'Total square feet'],
+  ['dimensions', 'Length and width'],
+];
+const PRODUCT_TEXT_FIELDS = ['name', 'category', 'brand', 'material', 'color'];
+const PRICING_UNITS = [
+  ['sqft', 'Square foot'],
+  ['box', 'Box'],
+  ['piece', 'Piece'],
+];
+const AVAILABILITY_OPTIONS = [
+  ['true', 'Active'],
+  ['false', 'Retired'],
+];
+const SESSION_KEY = 'flooring-token';
+const NAVIGATION_PAGES = ['projects', 'catalog', 'new', 'reports'];
+const MAX_ROOMS = 100;
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const PHOTO_TYPES = ['image/jpeg', 'image/png'];
+const MAX_WASTE_PERCENT = 100;
+
+let token = sessionStorage.getItem(SESSION_KEY);
+let user = null;
+let products = [];
+let page = 'projects';
+let selectedProjectId = null;
 let detail;
-function showDetail(p){detail=p;const latest=p.quotes.at(-1),open=['requested','quoted','countered'].includes(p.status),order=p.order,bill=p.bill;let out=button('Back to projects','projects','secondary')+button('Refresh','refresh','secondary')+'<h1>Project #'+p.id+'</h1>'+section('Request','<p class="tag">'+e(pretty(p.status))+'</p><p>'+e(p.client.first_name+' '+p.client.last_name)+' | '+e(p.client.email)+' | '+e(p.client.phone)+'</p><p>'+e(p.service_address)+'</p><p>Preferred: '+e(p.preferred_start)+' to '+e(p.preferred_end||p.preferred_start)+' | Budget '+money(p.budget)+' | '+e(p.total_area)+' sq. ft.</p><p>'+e(p.notes||'')+'</p>'+table(p.rooms,[['name','Room'],['area','Sq. ft.'],['product_id','Product',v=>products.find(x=>x.id===v)?.name||'#'+v],['current_floor','Existing floor'],['removal','Removal',v=>v?'Yes':'No'],['pattern','Pattern']])+'<div class="photos">'+p.photos.map(x=>'<div id="photo-'+x.id+'">'+button('View photo '+x.id,'photo:'+x.id)+'</div>').join('')+'</div>'+(!contractor()&&open&&p.photos.length<5?form('photos','<label>Add photos<input name="photos" type="file" accept="image/jpeg,image/png" multiple required></label>','Upload photos'):''));
-out+=section('Quote history',p.quotes.length?p.quotes.map(q=>'<details '+(q===latest?'open':'')+'><summary>Quote #'+q.id+' | '+money(q.total)+' | '+e(q.created_at)+'</summary><p>Materials '+money(q.material_cost)+' | Labor '+money(q.labor)+' | Other '+money(q.other)+'</p><p>Schedule: '+e(q.scheduled_start)+' to '+e(q.scheduled_end||q.scheduled_start)+'</p><p>'+e(q.note||'')+'</p>'+table(p.materials.filter(m=>m.quote_id===q.id),[['room_id','Room',v=>p.rooms.find(r=>r.id===v)?.name||v],['product_snapshot','Product',v=>v.name],['waste_percent','Waste %'],['quantity','Estimated units'],['unit_price','Unit price',money],['cost','Cost',money],['actual_quantity','Actual units'],['installed_area','Installed sq. ft.']])+table(p.charges.filter(c=>c.quote_id===q.id),[['label','Charge / discount'],['amount','Amount',money]])+'</details>').join(''):'<p>No quotes yet.</p>');
-out+=section('Negotiation history',table(p.negotiations,[['created_at','Date'],['quote_id','Quote'],['author_id','Author',v=>v===p.client_id?'Client':'Anna'],['action','Action'],['note','Note']]));
-if(contractor()&&['requested','countered'].includes(p.status)){out+=form('quote','<h2>Prepare quote</h2><div class="fields">'+field('Installation start','scheduled_start','date',p.preferred_start)+field('Installation end','scheduled_end','date',p.preferred_end,'')+number('Labor ($)','labor',0)+'</div>'+note('Quote note')+p.rooms.map(r=>'<fieldset class="material" data-room="'+r.id+'"><legend>'+e(r.name)+' - '+e(r.area)+' sq. ft.</legend>'+productSelect('product_id',r.product_id)+number('Waste (%)','waste_percent',10)+'<p class="estimate"></p></fieldset>').join('')+'<div id="charges"></div>'+button('Add charge / discount','add-charge','secondary')+'<p id="quote-total"></p>','Send quote')}
-if(open){const actions=contractor()?[['reject','Reject request']]:p.status==='quoted'?[['accept','Accept quote'],['counter','Counterproposal'],['reject','Reject quote'],['cancel','Cancel request']]:[['cancel','Cancel request']];out+=form('response','<h2>Respond to request</h2>'+select('Action','action',actions)+note('Explanation / counterproposal'),'Submit response')}
-if(order){out+=section('Installation order #'+order.id,'<p>Status: '+e(pretty(order.status))+' | Accepted '+e(order.accepted_at)+'</p><p>Installed: '+e(order.installed_on||'-')+' | Completed: '+e(order.completed_on||'-')+'</p><p>'+e(order.notes||'')+'</p>');if(contractor()&&['scheduled','in_progress'].includes(order.status)){out+=form('order','<h2>Update installation</h2>'+select('Status','status',[['in_progress','In progress'],['completed','Completed'],['canceled','Canceled']])+field('Actual installation date','installed_on','date',order.installed_on,'')+note('Completion notes','notes')+'<div id="completion">'+field('Completion date','completed_on','date','','')+p.materials.filter(m=>m.quote_id===order.quote_id).map(m=>'<fieldset class="actual" data-material="'+m.id+'"><legend>'+e(m.product_snapshot.name)+' / '+e(p.rooms.find(r=>r.id===m.room_id)?.name)+'</legend>'+number('Actual quantity ('+m.product_snapshot.unit+')','actual_quantity',m.quantity,.01)+number('Installed square feet','installed_area',p.rooms.find(r=>r.id===m.room_id)?.area,.01)+'</fieldset>').join('')+'</div>','Save installation')}}
-if(bill){out+=section('Bill #'+bill.id,'<h3>'+money(bill.amount)+' - '+e(bill.status)+'</h3><p>Issued '+e(bill.created_at)+' | Paid '+e(bill.paid_at||'Not paid')+'</p>'+table(p.versions,[['id','Version'],['created_at','Date'],['amount','Amount',money],['note','Explanation']])+table(p.messages,[['version_id','Version'],['created_at','Date'],['author_id','Author',v=>v===p.client_id?'Client':'Anna'],['action','Action'],['note','Message']]))}
-if(contractor()&&order?.status==='completed'&&bill?.status!=='paid')out+=form('bill','<h2>'+(bill?'Revise bill':'Issue bill')+'</h2>'+number('Final amount ($)','amount',bill?.amount??p.quotes.find(q=>q.id===order.quote_id)?.total??0)+note('Explanation','note','',true),'Save bill');
-if(bill&&bill.status!=='paid'){if(!contractor()||bill.status==='disputed')out+=form('message','<h2>'+(contractor()?'Reply to dispute':'Dispute bill')+'</h2>'+note('Message','note','',true),'Send message');if(!contractor())out+=section('Payment','<p>Pay '+money(bill.amount)+' using your registered simulated card.</p>'+button('Pay bill','pay'))}
-app.innerHTML=out;syncOrder();syncQuote()}
-function syncOrder(){const f=document.querySelector('#order');if(!f)return;const show=val(f,'status')==='completed';const c=f.querySelector('#completion');c.hidden=!show;for(const i of c.querySelectorAll('input'))i.disabled=!show;f.elements.completed_on.required=show;f.elements.installed_on.required=show&&!detail.order.installed_on}
-function syncQuote(){const f=document.querySelector('#quote');if(!f)return;let total=num(f,'labor');for(const m of f.querySelectorAll('.material')){const p=products.find(p=>p.id===Number(m.querySelector('select').value));const r=detail.rooms.find(r=>r.id===Number(m.dataset.room));if(!p){m.querySelector('.estimate').textContent='Select an active product';continue}const x=estimate(r.area,m.querySelector('[name=waste_percent]').value,p);m.querySelector('.estimate').textContent=x.quantity+' '+p.unit+' | '+money(x.cost);total+=x.cost}for(const c of f.querySelectorAll('.charge'))total+=Number(c.querySelector('[name=amount]').value);f.querySelector('#quote-total').textContent='Estimated total: '+money(total)+' (server calculates final quote)'}
-function showReports(){app.innerHTML='<h1>Anna’s business dashboard</h1>'+form('report',select('Report','report',reports,report)+field('Month (for flooring sales)','month','month',month)+'<p class="muted">Run again after changing records through the website to compare results.</p>','Run report')+'<div id="report-result"></div>'}
-async function runReport(){document.querySelector('#report-result').innerHTML='<p>Loading report...</p>';const rows=await api(reportPath(report,month));document.querySelector('#report-result').innerHTML=section(reports.find(r=>r[0]===report)[1],'<p>'+rows.length+' result(s)</p>'+allTable(rows))}
-async function upload(id,files){for(const file of files){const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});await api('/projects/'+id+'/photos','POST',{mime:file.type,data})}}
-function validatePhotos(files,max){if(files.length>max||files.some(f=>!['image/jpeg','image/png'].includes(f.type)||f.size>2*1024*1024))throw Error('Select up to '+max+' JPEG or PNG photos, each at most 2 MiB.')}
-async function perform(f){const path='/projects/'+selected;switch(f.getAttribute('id')){
-case 'login':{const r=await api('/login','POST',{email:val(f,'email'),password:f.elements.password.value});token=r.token;user=r.user;sessionStorage.setItem('flooring-token',token);page='projects';break}
-case 'register':{const body=Object.fromEntries(new FormData(f));const r=await api('/register','POST',body);f.reset();flash('Account created. Client ID: '+r.id+'. Sign in to continue.');return}
-case 'product':{const b={};for(const k of ['name','category','brand','material','color','unit'])b[k]=val(f,k);b.unit_price=num(f,'unit_price');b.active=val(f,'active')==='true';for(const k of ['dimensions','description'])b[k]=val(f,k)||null;b.coverage=val(f,'coverage')?num(f,'coverage'):null;if(b.unit!=='sqft'&&!b.coverage)throw Error('Coverage is required for boxes and pieces.');const id=val(f,'id');await api('/products'+(id?'/'+id:''),id?'PUT':'POST',b);break}
-case 'project':{const files=[...f.elements.photos.files];validatePhotos(files,5);const b=opt({service_address:val(f,'service_address'),preferred_start:val(f,'preferred_start'),budget:num(f,'budget'),rooms:[...f.querySelectorAll('.room')].map(r=>{const get=k=>r.querySelector('[name='+k+']').value;const x={name:get('name').trim(),product_id:Number(get('product_id')),removal:r.querySelector('[name=removal]').checked};if(get('mode')==='area')x.area=Number(get('area'));else{x.length_ft=Number(get('length_ft'));x.width_ft=Number(get('width_ft'))}return optional(optional(x,'current_floor',get('current_floor').trim()),'pattern',get('pattern').trim())})},f,'preferred_end','notes');if(!b.rooms.length)throw Error('Add at least one room.');if(b.preferred_end&&b.preferred_end<b.preferred_start)throw Error('Preferred end must be on or after the start date.');const r=await api('/projects','POST',b);selected=r.id;page='detail';try{await upload(selected,files)}catch(err){await render();throw Error('Project created, but photo upload failed: '+err.message+'; upload remaining photos from the project.')}break}
-case 'photos':{const files=[...f.elements.photos.files];validatePhotos(files,5-detail.photos.length);try{await upload(selected,files)}catch(err){await render();throw Error('Some photos may have been saved. Check the project before retrying: '+err.message)}break}
-case 'quote':{const b=opt({scheduled_start:val(f,'scheduled_start'),labor:num(f,'labor'),materials:[...f.querySelectorAll('.material')].map(m=>({room_id:Number(m.dataset.room),product_id:Number(m.querySelector('select').value),waste_percent:Number(m.querySelector('[name=waste_percent]').value)})),charges:[...f.querySelectorAll('.charge')].map(c=>({label:c.querySelector('[name=label]').value.trim(),amount:Number(c.querySelector('[name=amount]').value)}))},f,'scheduled_end','note');if(b.scheduled_end&&b.scheduled_end<b.scheduled_start)throw Error('Installation end must be on or after the start date.');if(b.materials.some(m=>m.waste_percent>100))throw Error('Waste must be between 0 and 100 percent.');await api(path+'/quotes','POST',b);break}
-case 'response':{const action=val(f,'action'),b=opt({action},f,'note');if(detail.quotes.length)b.quote_id=detail.quotes.at(-1).id;if((action==='counter'||contractor())&&!b.note)throw Error('An explanation is required.');if(['accept','reject','cancel'].includes(action)&&!confirm('Confirm '+action+'?'))return;await api(path+'/responses','POST',b);break}
-case 'order':{const b=opt({status:val(f,'status')},f,'installed_on','notes');if(b.status==='completed'){b.completed_on=val(f,'completed_on');if(b.completed_on<(b.installed_on||detail.order.installed_on))throw Error('Completion date must be on or after installation.');b.installations=[...f.querySelectorAll('.actual')].map(m=>({material_id:Number(m.dataset.material),actual_quantity:Number(m.querySelector('[name=actual_quantity]').value),installed_area:Number(m.querySelector('[name=installed_area]').value)}))}await api(path+'/order','POST',b);break}
-case 'bill':{const b={amount:num(f,'amount'),note:val(f,'note')};if(detail.bill)b.version_id=detail.bill.version_id;await api(path+'/bills','POST',b);break}
-case 'message':await api(path+'/messages','POST',{version_id:detail.bill.version_id,note:val(f,'note')});break;
-case 'report':report=val(f,'report');month=val(f,'month');await runReport();flash('Report refreshed.');return;
-default:throw Error('Unknown form')}
-await render();flash('Saved successfully.')}
-async function guarded(work){if(busy)return;busy=true;flash('');for(const b of document.querySelectorAll('button'))b.disabled=true;try{await work()}catch(err){if(err.status===401&&user){clearSession();auth()}if(app.textContent.trim()==='Loading...')app.innerHTML='<p>Unable to load this page.</p>'+button('Retry','refresh','secondary')+button('Projects','projects','secondary');flash(err.message,true)}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false}}
-document.addEventListener('submit',event=>{event.preventDefault();guarded(()=>perform(event.target))});
-document.addEventListener('input',event=>{const room=event.target.closest('.room');if(room)syncRoom(room);if(event.target.closest('#quote'))syncQuote();if(event.target.closest('#order'))syncOrder()});
-document.addEventListener('click',event=>{const b=event.target.closest('[data-action]');if(!b)return;const [action,id]=b.dataset.action.split(':');guarded(async()=>{if(['projects','catalog','new','reports'].includes(action)){page=action;await render();return}switch(action){case 'logout':try{await api('/logout','POST')}finally{clearSession();auth()}break;case 'detail':selected=Number(id);page='detail';await render();break;case 'refresh':await render();break;case 'product':editProduct(id);break;case 'add-room':addRoom();break;case 'remove-room':if(document.querySelectorAll('.room').length>1){b.closest('.room').remove();syncRoom(document.querySelector('.room'))}break;case 'add-charge':{const c=document.createElement('fieldset');c.className='charge';c.innerHTML=field('Charge label','label')+field('Amount (negative for discount)','amount','number','0','required step=".01"')+button('Remove charge','remove-charge','secondary');document.querySelector('#charges').append(c);syncQuote();break}case 'remove-charge':b.closest('.charge').remove();syncQuote();break;case 'photo':{const p=await api('/projects/'+selected+'/photos?photo_id='+id);if(!['image/jpeg','image/png'].includes(p.mime))throw Error('Invalid image type');const img=document.createElement('img');img.alt='Project photo '+id;img.src='data:'+p.mime+';base64,'+p.data;document.querySelector('#photo-'+id).replaceChildren(img);break}case 'pay':if(confirm('Pay '+money(detail.bill.amount)+' using your test card?')){await api('/projects/'+selected+'/payments','POST',{version_id:detail.bill.version_id});await render();flash('Payment recorded.')}break}})});
-(async()=>{if(token){try{user=await api('/me');await render()}catch(err){clearSession();auth();flash(err.message,true)}}else auth()})();
+let report = reports[0][0];
+let month = new Date().toISOString().slice(0, 7);
+let busy = false;
+
+function projectPath() {
+  return `/projects/${selectedProjectId}`;
+}
+
+function api(path, method = 'GET', body) {
+  return request(path, { method, body, token });
+}
+
+function readFormValue(formElement, name) {
+  return String(new FormData(formElement).get(name) ?? '').trim();
+}
+
+function readFormNumber(formElement, name) {
+  return Number(readFormValue(formElement, name));
+}
+
+function addOptionalFields(body, formElement, ...names) {
+  for (const name of names)
+    optional(body, name, readFormValue(formElement, name));
+  return body;
+}
+
+function isContractor() {
+  return user?.role === 'contractor';
+}
+
+function showNotice(message) {
+  notice.textContent = message;
+  notice.className = '';
+}
+
+function showError(message) {
+  notice.textContent = message;
+  notice.className = 'error';
+}
+
+function clearSession() {
+  token = null;
+  user = null;
+  products = [];
+  selectedProjectId = null;
+  sessionStorage.removeItem(SESSION_KEY);
+}
+function renderNavigation() {
+  nav.innerHTML = user
+    ? renderButton('Projects', 'projects', 'secondary') +
+      renderButton('Catalog', 'catalog', 'secondary') +
+      (isContractor()
+        ? renderButton('Reports', 'reports', 'secondary')
+        : renderButton('New request', 'new', 'secondary')) +
+      renderButton('Sign out', 'logout', 'secondary')
+    : '';
+}
+function showSignIn() {
+  renderNavigation();
+  app.innerHTML = `
+    <div class="hero">
+      <h1>Flooring made simple</h1>
+      <p>Plan your rooms, request a quote and manage your installation from start to finish.</p>
+    </div>
+    <div class="grid">${renderLoginForm()}${renderRegistrationForm()}</div>`;
+}
+
+function renderLoginForm() {
+  return renderForm(
+    'login',
+    `
+    <h2>Sign in</h2>
+    ${renderInput('Email', 'email', 'email')}
+    ${renderInput('Password', 'password', 'password')}`,
+    'Sign in',
+  );
+}
+
+function renderRegistrationForm() {
+  return renderForm(
+    'register',
+    `
+    <h2>Create client account</h2>
+    ${renderInput('First name', 'first_name')}
+    ${renderInput('Last name', 'last_name')}
+    ${renderInput('Address', 'address')}
+    ${renderInput('Phone', 'phone', 'tel')}
+    ${renderInput('Email', 'email', 'email')}
+    ${renderInput(
+      'Password (12 or more characters)',
+      'password',
+      'password',
+      '',
+      'required minlength="12" maxlength="128"',
+    )}
+    ${renderSelect('Simulated payment card', 'card_token', PAYMENT_CARDS)}
+    <p class="muted">Do not enter real card information.</p>`,
+    'Register',
+  );
+}
+
+const pageLoaders = {
+  projects: showProjects,
+  catalog: showCatalog,
+  new: showNewRequest,
+  detail: loadProject,
+  reports: showReports,
+};
+
+async function render() {
+  if (!user) {
+    showSignIn();
+    return;
+  }
+
+  renderNavigation();
+  app.innerHTML = '<p>Loading...</p>';
+  await pageLoaders[page]();
+}
+
+async function showProjects() {
+  const projects = await api('/projects');
+  const title = isContractor()
+    ? 'Manage flooring projects'
+    : 'My flooring projects';
+  const createButton = isContractor()
+    ? ''
+    : renderButton('Create request', 'new');
+  const emptyMessage = projects.length ? '' : '<p>No projects yet.</p>';
+
+  app.innerHTML = `
+    <h1>${title}</h1>
+    <p>Signed in as ${escapeHTML(fullName(user))}</p>
+    ${createButton}
+    <div class="grid">${projects.map(renderProjectCard).join('')}</div>
+    ${emptyMessage}`;
+}
+
+function renderProjectCard(project) {
+  const orderStatus = formatStatus(project.order_status || 'Not created');
+  const billStatus = formatStatus(project.bill_status || 'Not issued');
+
+  return renderSection(
+    `Project #${project.id} - ${project.service_address}`,
+    `
+    <p>${escapeHTML(fullName(project))}</p>
+    <p class="tag">${escapeHTML(formatStatus(project.status))}</p>
+    <p>${escapeHTML(project.total_area)} sq. ft. | Budget ${formatMoney(project.budget)}</p>
+    <p>Order: ${escapeHTML(orderStatus)} | Bill: ${escapeHTML(billStatus)}</p>
+    ${renderButton('View project', `detail:${project.id}`)}`,
+  );
+}
+
+function fullName(person) {
+  return `${person.first_name} ${person.last_name}`;
+}
+
+async function showCatalog() {
+  products = await api('/products');
+  const addButton = isContractor()
+    ? renderButton('Add product', 'product:new')
+    : '';
+
+  app.innerHTML = `
+    <h1>Flooring catalog</h1>
+    ${addButton}
+    <div class="grid">${products.map(renderProductCard).join('')}</div>
+    <div id="editor"></div>`;
+}
+
+function renderProductCard(product) {
+  const coverage = product.coverage
+    ? `${product.coverage} sq. ft. coverage`
+    : '';
+  const editButton = isContractor()
+    ? renderButton('Edit product', `product:${product.id}`)
+    : '';
+
+  return renderSection(
+    product.name,
+    `
+    <p>${escapeHTML(product.category + ' | ' + product.brand)}</p>
+    <p>${escapeHTML(product.material + ' | ' + product.color)}</p>
+    <h3>${formatMoney(product.unit_price)} / ${escapeHTML(product.unit)}</h3>
+    <p>${escapeHTML(product.dimensions || '')} ${escapeHTML(coverage)}</p>
+    <p>${escapeHTML(product.description || '')}</p>
+    <p>${product.active ? 'Available' : 'Retired'}</p>
+    ${editButton}`,
+  );
+}
+
+async function showNewRequest() {
+  products = await api('/products');
+  const hasActiveProducts = products.some((product) => product.active);
+  const content = hasActiveProducts
+    ? renderRequestForm(user.address)
+    : '<p>No active products are available. Contact Anna.</p>';
+
+  app.innerHTML = `<h1>New flooring request</h1>${content}`;
+  if (hasActiveProducts) addRoom();
+}
+
+function renderRequestForm(address) {
+  return renderForm(
+    'project',
+    `
+    <div class="fields">
+      ${renderInput('Service address', 'service_address', 'text', address)}
+      ${renderInput('Preferred start', 'preferred_start', 'date')}
+      ${renderInput('Preferred end', 'preferred_end', 'date', '', '')}
+      ${renderNumber('Budget ($)', 'budget')}
+    </div>
+    ${renderTextarea('Project notes', 'notes')}
+    <div id="rooms"></div>
+    ${renderButton('Add room', 'add-room', 'secondary')}
+    <p id="area-total"></p>
+    <label>Optional photos (up to 5, JPEG/PNG, 2 MiB each)
+      <input type="file" name="photos" accept="image/jpeg,image/png" multiple>
+    </label>`,
+    'Submit request',
+  );
+}
+
+async function loadProject() {
+  const project = await api(projectPath());
+  products = await api('/products');
+  showDetail(project);
+}
+
+function addRoom() {
+  const rooms = document.querySelector('#rooms');
+  if (rooms.children.length >= MAX_ROOMS) return;
+
+  const room = document.createElement('fieldset');
+  room.className = 'room';
+  room.innerHTML = renderRoomFields(products);
+  rooms.append(room);
+  syncRoom(room);
+}
+
+function renderRoomFields(products) {
+  return `
+    <legend>Room / area</legend>
+    <div class="fields">
+      ${renderInput('Room name', 'name')}
+      ${renderProductSelect(products)}
+      ${renderSelect('Measurement', 'mode', MEASUREMENT_OPTIONS)}
+      ${renderNumber('Square feet', 'area', '', 0.01)}
+      ${renderNumber('Length (ft)', 'length_ft', '', 0.01)}
+      ${renderNumber('Width (ft)', 'width_ft', '', 0.01)}
+      ${renderInput('Current flooring', 'current_floor', 'text', '', '')}
+      ${renderInput('Installation pattern', 'pattern', 'text', '', '')}
+      <label>Remove existing floor<input name="removal" type="checkbox"></label>
+    </div>
+    ${renderButton('Remove room', 'remove-room', 'secondary')}`;
+}
+
+function syncRoom(room) {
+  const usesArea = readControl(room, 'mode') === 'area';
+  for (const name of ['area', 'length_ft', 'width_ft']) {
+    const input = room.querySelector(`[name=${name}]`);
+    const label = input.closest('label');
+    input.disabled = (name === 'area') !== usesArea;
+    label.hidden = input.disabled;
+    label.style.display = input.disabled ? 'none' : '';
+  }
+  updateTotalArea();
+}
+
+function updateTotalArea() {
+  const rooms = Array.from(document.querySelectorAll('.room'));
+  const total = rooms.reduce((area, room) => area + measureRoom(room), 0);
+  document.querySelector('#area-total').textContent =
+    `Total requested area: ${total.toFixed(2)} sq. ft.`;
+}
+
+function measureRoom(room) {
+  const measurement = readMeasurement(room);
+  return measurement.area ?? measurement.length_ft * measurement.width_ft;
+}
+
+function readMeasurement(room) {
+  if (readControl(room, 'mode') === 'area') {
+    return { area: Number(readControl(room, 'area')) };
+  }
+  return {
+    length_ft: Number(readControl(room, 'length_ft')),
+    width_ft: Number(readControl(room, 'width_ft')),
+  };
+}
+
+function readControl(container, name) {
+  return container.querySelector(`[name=${name}]`).value;
+}
+
+function editProduct(id) {
+  const product = products.find((item) => item.id === Number(id)) ?? {};
+  const editor = document.querySelector('#editor');
+  editor.innerHTML = renderProductForm(product);
+  editor.scrollIntoView();
+}
+
+function renderProductForm(product) {
+  const textFields = PRODUCT_TEXT_FIELDS.map((name) =>
+    renderInput(formatStatus(name), name, 'text', product[name]),
+  ).join('');
+
+  return renderForm(
+    'product',
+    `
+    <h2>${product.id ? 'Edit product' : 'Add product'}</h2>
+    <input type="hidden" name="id" value="${escapeHTML(product.id || '')}">
+    <div class="fields">
+      ${textFields}
+      ${renderNumber('Unit price ($)', 'unit_price', product.unit_price, 0.01)}
+      ${renderSelect('Pricing unit', 'unit', PRICING_UNITS, product.unit)}
+      ${renderInput('Dimensions', 'dimensions', 'text', product.dimensions, '')}
+      ${renderInput(
+        'Coverage (sq. ft. per unit)',
+        'coverage',
+        'number',
+        product.coverage,
+        'min="0.0001" step="0.0001"',
+      )}
+      ${renderSelect('Availability', 'active', AVAILABILITY_OPTIONS, String(product.active ?? true))}
+    </div>
+    ${renderTextarea('Description', 'description', product.description)}`,
+    'Save product',
+  );
+}
+
+function showDetail(project) {
+  detail = project;
+  app.innerHTML = renderProjectDetail(project, {
+    products,
+    isContractor: isContractor(),
+  });
+  syncOrder();
+  syncQuote();
+}
+
+function syncOrder() {
+  const orderForm = document.querySelector('#order');
+  if (!orderForm) return;
+  const completed = readFormValue(orderForm, 'status') === 'completed';
+  const completion = orderForm.querySelector('#completion');
+  completion.hidden = !completed;
+  for (const input of completion.querySelectorAll('input'))
+    input.disabled = !completed;
+  orderForm.elements.completed_on.required = completed;
+  orderForm.elements.installed_on.required =
+    completed && !detail.order.installed_on;
+}
+function syncQuote() {
+  const quoteForm = document.querySelector('#quote');
+  if (!quoteForm) return;
+
+  const labor = readFormNumber(quoteForm, 'labor');
+  const materialCosts = Array.from(
+    quoteForm.querySelectorAll('.material'),
+    updateMaterialEstimate,
+  );
+  const charges = Array.from(quoteForm.querySelectorAll('.charge'), (charge) =>
+    Number(readControl(charge, 'amount')),
+  );
+  const total = [...materialCosts, ...charges].reduce(
+    (sum, amount) => sum + amount,
+    labor,
+  );
+
+  quoteForm.querySelector('#quote-total').textContent =
+    `Estimated total: ${formatMoney(total)} (server calculates final quote)`;
+}
+
+function updateMaterialEstimate(material) {
+  const { room_id, product_id, waste_percent } = readQuoteMaterial(material);
+  const product = products.find((item) => item.id === product_id);
+  const estimateLabel = material.querySelector('.estimate');
+  if (!product) {
+    estimateLabel.textContent = 'Select an active product';
+    return 0;
+  }
+
+  const room = detail.rooms.find((item) => item.id === room_id);
+  const { quantity, cost } = estimate(room.area, waste_percent, product);
+  estimateLabel.textContent = `${quantity} ${product.unit} | ${formatMoney(cost)}`;
+  return cost;
+}
+
+function showReports() {
+  app.innerHTML = `<h1>Anna’s business dashboard</h1>${renderForm(
+    'report',
+    renderSelect('Report', 'report', reports, report) +
+      renderInput('Month (for flooring sales)', 'month', 'month', month) +
+      '<p class="muted">Run again after changing records through the website to compare results.</p>',
+    'Run report',
+  )}<div id="report-result">
+</div>`;
+}
+async function runReport() {
+  document.querySelector('#report-result').innerHTML =
+    '<p>Loading report...</p>';
+  const rows = await api(reportPath(report, month));
+  document.querySelector('#report-result').innerHTML = renderSection(
+    reports.find((option) => option[0] === report)[1],
+    `<p>${rows.length} result(s)</p>${renderReportTable(rows)}`,
+  );
+}
+async function upload(id, files) {
+  for (const file of files) {
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    await api(`/projects/${id}/photos`, 'POST', { mime: file.type, data });
+  }
+}
+function validatePhotos(files, max) {
+  if (
+    files.length > max ||
+    files.some(
+      (file) => !PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_BYTES,
+    )
+  )
+    throw Error(`Select up to ${max} JPEG or PNG photos, each at most 2 MiB.`);
+}
+
+const formHandlers = {
+  login: signIn,
+  register: registerClient,
+  product: saveProduct,
+  project: createProject,
+  photos: addPhotos,
+  quote: sendQuote,
+  response: respondToProject,
+  order: saveInstallation,
+  bill: saveBill,
+  message: sendBillMessage,
+  report: runSelectedReport,
+};
+
+async function submitForm(formElement) {
+  const formId = formElement.getAttribute('id');
+  if (!Object.hasOwn(formHandlers, formId)) throw Error('Unknown form');
+  await formHandlers[formId](formElement);
+}
+
+async function refreshAfterSave() {
+  await render();
+  showNotice('Saved successfully.');
+}
+
+async function signIn(formElement) {
+  const session = await api('/login', 'POST', {
+    email: readFormValue(formElement, 'email'),
+    password: formElement.elements.password.value,
+  });
+  token = session.token;
+  user = session.user;
+  sessionStorage.setItem(SESSION_KEY, token);
+  page = 'projects';
+  await refreshAfterSave();
+}
+
+async function registerClient(formElement) {
+  const body = Object.fromEntries(new FormData(formElement));
+  const client = await api('/register', 'POST', body);
+  formElement.reset();
+  showNotice(`Account created. Client ID: ${client.id}. Sign in to continue.`);
+}
+
+async function saveProduct(formElement) {
+  const product = {};
+  for (const name of [...PRODUCT_TEXT_FIELDS, 'unit'])
+    product[name] = readFormValue(formElement, name);
+  product.unit_price = readFormNumber(formElement, 'unit_price');
+  product.active = readFormValue(formElement, 'active') === 'true';
+  for (const name of ['dimensions', 'description'])
+    product[name] = readFormValue(formElement, name) || null;
+  product.coverage = readFormValue(formElement, 'coverage')
+    ? readFormNumber(formElement, 'coverage')
+    : null;
+  if (product.unit !== 'sqft' && !product.coverage)
+    throw Error('Coverage is required for boxes and pieces.');
+  const id = readFormValue(formElement, 'id');
+  await api(`/products${id ? `/${id}` : ''}`, id ? 'PUT' : 'POST', product);
+  await refreshAfterSave();
+}
+
+async function createProject(formElement) {
+  const files = [...formElement.elements.photos.files];
+  validatePhotos(files, MAX_PHOTOS);
+  const project = readProjectForm(formElement);
+  const result = await api('/projects', 'POST', project);
+
+  selectedProjectId = result.id;
+  page = 'detail';
+  try {
+    await upload(selectedProjectId, files);
+  } catch (error) {
+    await render();
+    throw Error(
+      `Project created, but photo upload failed: ${error.message}; upload remaining photos from the project.`,
+    );
+  }
+  await refreshAfterSave();
+}
+
+function readProjectForm(formElement) {
+  const project = {
+    service_address: readFormValue(formElement, 'service_address'),
+    preferred_start: readFormValue(formElement, 'preferred_start'),
+    budget: readFormNumber(formElement, 'budget'),
+    rooms: Array.from(formElement.querySelectorAll('.room'), readRoom),
+  };
+  addOptionalFields(project, formElement, 'preferred_end', 'notes');
+  if (!project.rooms.length) throw Error('Add at least one room.');
+  if (
+    project.preferred_end &&
+    project.preferred_end < project.preferred_start
+  ) {
+    throw Error('Preferred end must be on or after the start date.');
+  }
+  return project;
+}
+
+function readRoom(room) {
+  const roomData = {
+    name: readControl(room, 'name').trim(),
+    product_id: Number(readControl(room, 'product_id')),
+    removal: room.querySelector('[name=removal]').checked,
+    ...readMeasurement(room),
+  };
+  optional(
+    roomData,
+    'current_floor',
+    readControl(room, 'current_floor').trim(),
+  );
+  return optional(roomData, 'pattern', readControl(room, 'pattern').trim());
+}
+
+async function addPhotos(formElement) {
+  const files = [...formElement.elements.photos.files];
+  validatePhotos(files, MAX_PHOTOS - detail.photos.length);
+  try {
+    await upload(selectedProjectId, files);
+  } catch (error) {
+    await render();
+    throw Error(
+      `Some photos may have been saved. Check the project before retrying: ${error.message}`,
+    );
+  }
+  await refreshAfterSave();
+}
+
+async function sendQuote(formElement) {
+  const quote = readQuoteForm(formElement);
+  await api(projectPath() + '/quotes', 'POST', quote);
+  await refreshAfterSave();
+}
+
+function readQuoteForm(formElement) {
+  const quote = {
+    scheduled_start: readFormValue(formElement, 'scheduled_start'),
+    labor: readFormNumber(formElement, 'labor'),
+    materials: Array.from(
+      formElement.querySelectorAll('.material'),
+      readQuoteMaterial,
+    ),
+    charges: Array.from(
+      formElement.querySelectorAll('.charge'),
+      readQuoteCharge,
+    ),
+  };
+
+  addOptionalFields(quote, formElement, 'scheduled_end', 'note');
+  if (quote.scheduled_end && quote.scheduled_end < quote.scheduled_start) {
+    throw Error('Installation end must be on or after the start date.');
+  }
+  if (
+    quote.materials.some(
+      (material) => material.waste_percent > MAX_WASTE_PERCENT,
+    )
+  ) {
+    throw Error('Waste must be between 0 and 100 percent.');
+  }
+  return quote;
+}
+
+function readQuoteMaterial(material) {
+  return {
+    room_id: Number(material.dataset.room),
+    product_id: Number(readControl(material, 'product_id')),
+    waste_percent: Number(readControl(material, 'waste_percent')),
+  };
+}
+
+function readQuoteCharge(charge) {
+  return {
+    label: readControl(charge, 'label').trim(),
+    amount: Number(readControl(charge, 'amount')),
+  };
+}
+
+async function respondToProject(formElement) {
+  const action = readFormValue(formElement, 'action');
+  const response = addOptionalFields({ action }, formElement, 'note');
+  if (detail.quotes.length) response.quote_id = detail.quotes.at(-1).id;
+  if ((action === 'counter' || isContractor()) && !response.note)
+    throw Error('An explanation is required.');
+  if (
+    ['accept', 'reject', 'cancel'].includes(action) &&
+    !confirm(`Confirm ${action}?`)
+  )
+    return;
+  await api(projectPath() + '/responses', 'POST', response);
+  await refreshAfterSave();
+}
+
+async function saveInstallation(formElement) {
+  const order = addOptionalFields(
+    { status: readFormValue(formElement, 'status') },
+    formElement,
+    'installed_on',
+    'notes',
+  );
+  if (order.status === 'completed') {
+    order.completed_on = readFormValue(formElement, 'completed_on');
+    if (order.completed_on < (order.installed_on || detail.order.installed_on))
+      throw Error('Completion date must be on or after installation.');
+    order.installations = [...formElement.querySelectorAll('.actual')].map(
+      (material) => ({
+        material_id: Number(material.dataset.material),
+        actual_quantity: Number(
+          material.querySelector('[name=actual_quantity]').value,
+        ),
+        installed_area: Number(
+          material.querySelector('[name=installed_area]').value,
+        ),
+      }),
+    );
+  }
+  await api(projectPath() + '/order', 'POST', order);
+  await refreshAfterSave();
+}
+
+async function saveBill(formElement) {
+  const bill = {
+    amount: readFormNumber(formElement, 'amount'),
+    note: readFormValue(formElement, 'note'),
+  };
+  if (detail.bill) bill.version_id = detail.bill.version_id;
+  await api(projectPath() + '/bills', 'POST', bill);
+  await refreshAfterSave();
+}
+
+async function sendBillMessage(formElement) {
+  await api(projectPath() + '/messages', 'POST', {
+    version_id: detail.bill.version_id,
+    note: readFormValue(formElement, 'note'),
+  });
+  await refreshAfterSave();
+}
+
+async function runSelectedReport(formElement) {
+  report = readFormValue(formElement, 'report');
+  month = readFormValue(formElement, 'month');
+  await runReport();
+  showNotice('Report refreshed.');
+}
+
+async function runWhileIdle(work) {
+  if (busy) return;
+
+  busy = true;
+  showNotice('');
+  setButtonsDisabled(true);
+  try {
+    await work();
+  } catch (error) {
+    handleActionError(error);
+  } finally {
+    busy = false;
+    setButtonsDisabled(false);
+  }
+}
+
+function setButtonsDisabled(disabled) {
+  for (const button of document.querySelectorAll('button')) {
+    button.disabled = disabled;
+  }
+}
+
+function handleActionError(error) {
+  if (error.status === 401 && user) {
+    clearSession();
+    showSignIn();
+  }
+  if (app.textContent.trim() === 'Loading...') {
+    app.innerHTML = `
+      <p>Unable to load this page.</p>
+      ${renderButton('Retry', 'refresh', 'secondary')}
+      ${renderButton('Projects', 'projects', 'secondary')}`;
+  }
+  showError(error.message);
+}
+
+document.addEventListener('submit', (event) => {
+  event.preventDefault();
+  runWhileIdle(() => submitForm(event.target));
+});
+document.addEventListener('input', (event) => {
+  const room = event.target.closest('.room');
+  if (room) syncRoom(room);
+  if (event.target.closest('#quote')) syncQuote();
+  if (event.target.closest('#order')) syncOrder();
+});
+document.addEventListener('click', (event) => {
+  const control = event.target.closest('[data-action]');
+  if (!control) return;
+  const [action, id] = control.dataset.action.split(':');
+  runWhileIdle(() => runAction(action, { id, control }));
+});
+
+const actionHandlers = {
+  logout: signOut,
+  detail: ({ id }) => openProject(id),
+  refresh: render,
+  product: ({ id }) => editProduct(id),
+  'add-room': addRoom,
+  'remove-room': ({ control }) => removeRoom(control),
+  'add-charge': addCharge,
+  'remove-charge': ({ control }) => removeCharge(control),
+  photo: ({ id }) => showPhoto(id),
+  pay: payBill,
+};
+
+async function runAction(action, target) {
+  if (NAVIGATION_PAGES.includes(action)) {
+    page = action;
+    await render();
+    return;
+  }
+  if (Object.hasOwn(actionHandlers, action))
+    await actionHandlers[action](target);
+}
+
+async function signOut() {
+  try {
+    await api('/logout', 'POST');
+  } finally {
+    clearSession();
+    showSignIn();
+  }
+}
+
+async function openProject(id) {
+  selectedProjectId = Number(id);
+  page = 'detail';
+  await render();
+}
+
+function removeRoom(control) {
+  if (document.querySelectorAll('.room').length > 1) {
+    control.closest('.room').remove();
+    syncRoom(document.querySelector('.room'));
+  }
+}
+
+function addCharge() {
+  const charge = document.createElement('fieldset');
+  charge.className = 'charge';
+  charge.innerHTML =
+    renderInput('Charge label', 'label') +
+    renderInput(
+      'Amount (negative for discount)',
+      'amount',
+      'number',
+      '0',
+      'required step=".01"',
+    ) +
+    renderButton('Remove charge', 'remove-charge', 'secondary');
+  document.querySelector('#charges').append(charge);
+  syncQuote();
+}
+
+function removeCharge(control) {
+  control.closest('.charge').remove();
+  syncQuote();
+}
+
+async function showPhoto(id) {
+  const photo = await api(projectPath() + '/photos?photo_id=' + id);
+  if (!PHOTO_TYPES.includes(photo.mime)) throw Error('Invalid image type');
+  const image = document.createElement('img');
+  image.alt = `Project photo ${id}`;
+  image.src = `data:${photo.mime};base64,${photo.data}`;
+  document.querySelector(`#photo-${id}`).replaceChildren(image);
+}
+
+async function payBill() {
+  if (confirm(`Pay ${formatMoney(detail.bill.amount)} using your test card?`)) {
+    await api(projectPath() + '/payments', 'POST', {
+      version_id: detail.bill.version_id,
+    });
+    await render();
+    showNotice('Payment recorded.');
+  }
+}
+
+async function restoreSession() {
+  if (token) {
+    try {
+      user = await api('/me');
+      await render();
+    } catch (error) {
+      clearSession();
+      showSignIn();
+      showError(error.message);
+    }
+  } else showSignIn();
+}
+
+restoreSession();
